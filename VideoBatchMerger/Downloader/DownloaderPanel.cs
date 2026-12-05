@@ -957,12 +957,26 @@ internal sealed class DownloaderPanel : UserControl
 
 		try
 		{
-			LogMessage("[组件配置] 正在通过高速镜像源下载最新版 yt-dlp.exe (约 15MB)...");
-			bool ok = await Transcriber.TranscribeEngine.DownloadWithMirrorAsync("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe", targetPath, LogMessage, CancellationToken.None);
+			LogMessage("[组件配置] 正在通过官方固定源 + SHA256 校验安装 yt-dlp.exe...");
+			bool ok = false;
+			try
+			{
+				var manager = new Components.ComponentManager();
+				var spec = manager.Components.FirstOrDefault(c => c.Id == "ytdlp");
+				if (spec != null)
+				{
+					await manager.InstallAsync(spec, msg => LogMessage("[组件配置] " + msg), CancellationToken.None);
+					ok = string.Equals(await manager.CheckAsync(spec, CancellationToken.None), "已就绪", StringComparison.Ordinal);
+				}
+			}
+			catch (Exception dlEx)
+			{
+				LogMessage($"[组件配置] 官方直连校验安装异常 ({dlEx.Message})，将尝试系统 winget 通道...");
+			}
 
 			if (!ok || !File.Exists(targetPath))
 			{
-				LogMessage("[组件配置] 镜像直连失败，尝试启动系统 winget 安装通道...");
+				LogMessage("[组件配置] 正在启动系统 winget 官方安装通道...");
 				var psi = new ProcessStartInfo
 				{
 					FileName = "winget",

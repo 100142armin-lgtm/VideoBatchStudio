@@ -1949,8 +1949,9 @@ namespace VideoBatchMerger.SmartCompose
 
 		private static string SanitizeName(string name)
 		{
-			string s = Regex.Replace(name ?? "video", @"[\\/:*?""<>|\r\n]+", "_").Trim();
-			return string.IsNullOrWhiteSpace(s) ? "video" : (s.Length > 60 ? s.Substring(0, 60) : s);
+			string s = Regex.Replace(name ?? "video", @"[\\/:*?""<>|\r\n]+", "_").Trim().Trim('.');
+			if (string.IsNullOrWhiteSpace(s) || s == "." || s == "..") return "video";
+			return s.Length > 60 ? s.Substring(0, 60) : s;
 		}
 
 		/// <summary>

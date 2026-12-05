@@ -1026,8 +1026,10 @@ namespace VideoBatchMerger.SmartCompose
 				);
 				var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
 				await _webViewPreview.EnsureCoreWebView2Async(env);
+				_webViewPreview.CoreWebView2.Settings.IsStatusBarEnabled = false;
 				_webViewPreview.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
 				_webViewPreview.CoreWebView2.Settings.AreDevToolsEnabled = false;
+				_webViewPreview.CoreWebView2.Settings.AreHostObjectsAllowed = false;
 
 				string webPreviewDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "web_preview");
 				if (!Directory.Exists(webPreviewDir)) return;

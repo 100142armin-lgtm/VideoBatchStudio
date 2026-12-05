@@ -1,15 +1,16 @@
 {
-    "version": "10.0.3",
-    "releaseDate": "2026-11-24",
-    "title": "VideoBatchStudio V10.0.3 修复 WebView2 预览运行库 0x8007000B 架构不匹配问题（全量 64 位适配）",
+    "version": "10.0.4",
+    "releaseDate": "2026-12-05",
+    "title": "VideoBatchStudio V10.0.4 品牌名称统一与全链路安全加固",
     "changelog": [
-        "【核心修复·彻底解决 WebView2 0x8007000B 报错】显式锁定 64 位编译目标（PlatformTarget=x64），确保程序本体与随包分发的 WebView2Loader.dll（含 runtimes/win-x64）严格匹配 64 位架构，彻底解决团队电脑检测或安装「微软 WebView2 预览运行库」时报错「试图加载格式不正确的程序 (HRESULT:0x8007000B)」的问题",
-        "【打包防回归门禁】发布打包校验脚本新增 64 位 WebView2Loader.dll 完整性检查，防止后续版本误打入 32 位依赖",
-        "【包含 V10.0.2 全部功能与修复】永久官方源 FFmpeg 9.1（彻底修复 404）、「🤖 智能合成」云端闭环工作台、9:16 有声实时素材预览、5 维成品质检门禁、生产-上传异步双流水线与安全加固"
+        "【品牌与版本统一】软件窗口标题、升级弹窗与程序集元数据全面统一为 VideoBatchStudio V10.0.4，去除旧中文名称",
+        "【安全加固·组件校验】下载器面板补装 yt-dlp.exe 统一接入 ComponentManager 托管安装，强制官方 HTTPS 源与 SHA256 哈希校验（修复 M1）",
+        "【安全加固·自动更新】静默自动更新强制要求有效 64 位 SHA256 校验值并优先连接官方与主流 CDN 元数据源（修复 L1）",
+        "【安全加固·密钥隔离与 OAuth PKCE】ElevenLabs 密钥池统一迁移至当前用户 AppData 目录防止误打包泄露，Google OAuth 2.0 授权升级支持 RFC 7636 PKCE (S256)，补齐 WebView2 主机对象禁用及极端文件名兜底（修复 L2/L3/I1/I2）"
     ],
-    "downloadUrl": "https://github.com/100142armin-lgtm/VideoBatchStudio/releases/tag/v10.0.3",
-    "portableZipUrl": "https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v10.0.3/VideoBatchStudio_Portable.zip",
-    "fastPortableZipUrl": "https://ghfast.top/https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v10.0.3/VideoBatchStudio_Portable.zip",
-    "exeUrl": "https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v10.0.3/VideoBatchStudio.exe",
-    "sha256": "b78f0435734812a5676e4f7b8c87d892e29ec20118b0e51139e828f69e9671e8"
+    "downloadUrl": "https://github.com/100142armin-lgtm/VideoBatchStudio/releases/tag/v10.0.4",
+    "portableZipUrl": "https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v10.0.4/VideoBatchStudio_Portable.zip",
+    "fastPortableZipUrl": "https://ghfast.top/https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v10.0.4/VideoBatchStudio_Portable.zip",
+    "exeUrl": "https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v10.0.4/VideoBatchStudio.exe",
+    "sha256": ""
 }

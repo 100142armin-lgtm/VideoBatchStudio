@@ -89,7 +89,12 @@ namespace VideoBatchMerger.ScriptBatch
 			var pool = new ElevenLabsKeyPool();
 			try
 			{
-				string path = File.Exists(SettingsPath) ? SettingsPath : (File.Exists(AppDataSettingsPath) ? AppDataSettingsPath : null);
+				bool loadedFromLegacyRoot = false;
+				string path = File.Exists(AppDataSettingsPath) ? AppDataSettingsPath : (File.Exists(SettingsPath) ? SettingsPath : null);
+				if (string.Equals(path, SettingsPath, StringComparison.OrdinalIgnoreCase))
+				{
+					loadedFromLegacyRoot = true;
+				}
 
 				if (!string.IsNullOrEmpty(path))
 				{
@@ -99,6 +104,11 @@ namespace VideoBatchMerger.ScriptBatch
 					if (items != null)
 					{
 						pool.Keys.AddRange(items);
+					}
+					if (loadedFromLegacyRoot && pool.Keys.Count > 0)
+					{
+						// 自动迁移旧版根目录密钥到当前用户 AppData，避免软件目录打包时意外带出个人密钥
+						pool.Save();
 					}
 				}
 			}
@@ -117,24 +127,9 @@ namespace VideoBatchMerger.ScriptBatch
 				{
 					var serializer = new JavaScriptSerializer();
 					string json = serializer.Serialize(Keys);
-					bool saved = false;
-					try
-					{
-						File.WriteAllText(SettingsPath, json, Encoding.UTF8);
-						saved = true;
-					}
-					catch { }
-
-					if (!saved)
-					{
-						try
-						{
-							string dir = Path.GetDirectoryName(AppDataSettingsPath);
-							if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
-							File.WriteAllText(AppDataSettingsPath, json, Encoding.UTF8);
-						}
-						catch { }
-					}
+					string dir = Path.GetDirectoryName(AppDataSettingsPath);
+					if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+					File.WriteAllText(AppDataSettingsPath, json, new UTF8Encoding(false));
 				}
 				catch { }
 			}

@@ -55,7 +55,7 @@ internal sealed class UpdateNotificationForm : Form
 			? $"https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v{newVer}/VideoBatchStudio_Portable.zip"
 			: IsApprovedUpdateUrl(portableZipUrl) ? portableZipUrl : $"https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v{newVer}/VideoBatchStudio_Portable.zip";
 
-		Text = $"🎉 发现新版本 V{newVer} · 视频批处理工具升级提示";
+		Text = $"VideoBatchStudio V{newVer}";
 		Width = 680;
 		Height = 490;
 		MinimumSize = new Size(600, 420);
@@ -272,12 +272,16 @@ internal sealed class UpdateNotificationForm : Form
 			// 2. 解压并在后台启动替换
 			await Task.Run(() =>
 			{
-				bool zipHashMatched = false;
-				if (!string.IsNullOrWhiteSpace(_expectedSha256) && _expectedSha256.Length == 64)
+				bool hasValidExpectedSha256 = !string.IsNullOrWhiteSpace(_expectedSha256)
+					&& _expectedSha256.Length == 64
+					&& _expectedSha256.All(Uri.IsHexDigit);
+				if (!hasValidExpectedSha256)
 				{
-					string actualZipHash = ComputeFileSha256(tempZip);
-					zipHashMatched = string.Equals(actualZipHash, _expectedSha256, StringComparison.OrdinalIgnoreCase);
+					throw new InvalidDataException("更新元数据缺少有效的 64 位 SHA256 校验值，已拒绝自动覆盖安装，请前往 GitHub Releases 手动核验下载！");
 				}
+
+				string actualZipHash = ComputeFileSha256(tempZip);
+				bool zipHashMatched = string.Equals(actualZipHash, _expectedSha256, StringComparison.OrdinalIgnoreCase);
 
 				if (Directory.Exists(tempExtractDir)) Directory.Delete(tempExtractDir, true);
 				Directory.CreateDirectory(tempExtractDir);
@@ -290,7 +294,7 @@ internal sealed class UpdateNotificationForm : Form
 					throw new Exception("更新包中未检测到可执行程序 VideoBatchStudio.exe！");
 				}
 
-				if (!string.IsNullOrWhiteSpace(_expectedSha256) && _expectedSha256.Length == 64 && !zipHashMatched)
+				if (!zipHashMatched)
 				{
 					string actualExeHash = ComputeFileSha256(exeFound);
 					if (!string.Equals(actualExeHash, _expectedSha256, StringComparison.OrdinalIgnoreCase))

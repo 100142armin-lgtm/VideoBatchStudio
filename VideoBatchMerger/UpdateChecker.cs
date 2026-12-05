@@ -46,13 +46,13 @@ internal static class UpdateChecker
 
 				string json = null;
 
-				// 多通道容灾获取版本信息（首选国内高可用全球Anycast CDN与极速镜像，彻底解决团队人员因网络阻断更新失败的问题）
+				// 多通道容灾获取版本信息（优先官方源与全球主流 Anycast CDN，最后再回退第三方加速镜像）
 				string[] versionSources = new string[]
 				{
+					RawVersionUrl,
 					"https://cdn.jsdelivr.net/gh/100142armin-lgtm/VideoBatchStudio@main/version.json",
 					"https://ghfast.top/https://raw.githubusercontent.com/100142armin-lgtm/VideoBatchStudio/main/version.json",
 					"https://raw.gitmirror.com/100142armin-lgtm/VideoBatchStudio/main/version.json",
-					RawVersionUrl,
 					GitHubReleaseApiUrl
 				};
 

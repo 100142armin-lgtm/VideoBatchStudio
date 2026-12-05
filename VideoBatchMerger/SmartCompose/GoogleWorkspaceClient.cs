@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -176,8 +177,26 @@ namespace VideoBatchMerger.SmartCompose
 			return port;
 		}
 
+		private static string Base64UrlEncode(byte[] bytes)
+		{
+			return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+		}
+
+		private static (string Verifier, string Challenge) CreatePkcePair()
+		{
+			byte[] verifierBytes = new byte[32];
+			using (var rng = RandomNumberGenerator.Create())
+			{
+				rng.GetBytes(verifierBytes);
+			}
+			string verifier = Base64UrlEncode(verifierBytes);
+			using var sha256 = SHA256.Create();
+			byte[] challengeBytes = sha256.ComputeHash(Encoding.ASCII.GetBytes(verifier));
+			return (verifier, Base64UrlEncode(challengeBytes));
+		}
+
 		/// <summary>
-		/// OAuth 2.0 桌面端浏览器一键授权（支持普通 Gmail 个人云盘读写 & 谷歌表格回填）
+		/// OAuth 2.0 桌面端浏览器一键授权（支持 PKCE S256、普通 Gmail 个人云盘读写 & 谷歌表格回填）
 		/// </summary>
 		public static async Task<string> AuthorizeInteractiveAsync(SmartComposeSettings settings, CancellationToken ct)
 		{
@@ -189,6 +208,7 @@ namespace VideoBatchMerger.SmartCompose
 			int port = GetFreeLoopbackPort();
 			string redirectUri = $"http://127.0.0.1:{port}/";
 			string state = Guid.NewGuid().ToString("N");
+			var pkce = CreatePkcePair();
 			string scope = Uri.EscapeDataString("https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email");
 			string authUrl =
 				$"https://accounts.google.com/o/oauth2/v2/auth" +
@@ -198,7 +218,9 @@ namespace VideoBatchMerger.SmartCompose
 				$"&scope={scope}" +
 				$"&access_type=offline" +
 				$"&prompt=consent" +
-				$"&state={state}";
+				$"&state={state}" +
+				$"&code_challenge={Uri.EscapeDataString(pkce.Challenge)}" +
+				$"&code_challenge_method=S256";
 
 			using var listener = new HttpListener();
 			listener.Prefixes.Add(redirectUri);
@@ -237,6 +259,7 @@ namespace VideoBatchMerger.SmartCompose
 				["client_id"] = settings.GoogleClientId,
 				["client_secret"] = settings.GoogleClientSecret,
 				["redirect_uri"] = redirectUri,
+				["code_verifier"] = pkce.Verifier,
 				["grant_type"] = "authorization_code"
 			});
 

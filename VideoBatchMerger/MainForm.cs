@@ -40,7 +40,7 @@ internal sealed class MainForm : Form
 
 	private Panel _bottomNavBar;
 	private Panel _bottomNavLine;
-	public const string CurrentAppVersion = "10.0.3";
+	public const string CurrentAppVersion = "10.0.4";
 
 	public const int WorkspaceMerge = 0;
 	public const int WorkspaceSplit = 1;
@@ -1199,7 +1199,7 @@ internal sealed class MainForm : Form
 	public MainForm()
 	{
 		InitCutEditTracks();
-		Text = $"视频批处理工具 V{CurrentAppVersion}";
+		Text = $"VideoBatchStudio V{CurrentAppVersion}";
 		base.StartPosition = FormStartPosition.CenterScreen;
 		MinimumSize = new Size(1000, 640);
 		Rectangle rectangle = ((Screen.PrimaryScreen == null) ? new Rectangle(0, 0, 1366, 768) : Screen.PrimaryScreen.WorkingArea);
