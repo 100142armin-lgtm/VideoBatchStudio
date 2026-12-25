@@ -215,12 +215,51 @@ public sealed class DownloadEngine
 		return sb.ToString();
 	}
 
+	private static bool IsPrivateOrLoopbackHost(string host)
+	{
+		if (string.IsNullOrWhiteSpace(host)) return true;
+		string h = host.Trim().Trim('[', ']').ToLowerInvariant();
+		if (h == "localhost" || h.EndsWith(".localhost") || h.EndsWith(".local") || h.EndsWith(".internal"))
+			return true;
+
+		if (IPAddress.TryParse(h, out IPAddress ip))
+		{
+			if (IPAddress.IsLoopback(ip)) return true;
+			byte[] b = ip.GetAddressBytes();
+			if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && b.Length == 4)
+			{
+				if (b[0] == 0 || b[0] == 10 || b[0] == 127) return true;
+				if (b[0] == 169 && b[1] == 254) return true; // link-local / cloud metadata
+				if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
+				if (b[0] == 192 && b[1] == 168) return true;
+				if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true; // CGNAT
+			}
+			else if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+			{
+				if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast) return true;
+				if (b.Length >= 1 && (b[0] & 0xFE) == 0xFC) return true; // fc00::/7 ULA
+				if (ip.IsIPv4MappedToIPv6) return IsPrivateOrLoopbackHost(ip.MapToIPv4().ToString());
+			}
+		}
+		return false;
+	}
+
+	internal static Uri ValidateSafeExternalHttpUrl(string rawUrl)
+	{
+		if (string.IsNullOrWhiteSpace(rawUrl) || !Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out Uri uri))
+			throw new InvalidOperationException("直链地址格式无效。");
+		if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+			throw new InvalidOperationException("仅允许 HTTP / HTTPS 协议直链。");
+		if (IsPrivateOrLoopbackHost(uri.Host))
+			throw new InvalidOperationException("安全拦截：拒绝访问本机或内网保留地址。");
+		return uri;
+	}
+
 	private static HttpClient CreateDirectHttpClient(string proxyUrl, TimeSpan timeout)
 	{
 		var handler = new HttpClientHandler
 		{
-			AllowAutoRedirect = true,
-			MaxAutomaticRedirections = 10,
+			AllowAutoRedirect = false,
 			AutomaticDecompression = DecompressionMethods.None
 		};
 		if (!string.IsNullOrWhiteSpace(proxyUrl))
@@ -238,6 +277,36 @@ public sealed class DownloadEngine
 		client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
 		client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "*/*");
 		return client;
+	}
+
+	private static async Task<HttpResponseMessage> SendSafeDirectAsync(
+		HttpClient client,
+		HttpMethod method,
+		string rawUrl,
+		CancellationToken ct)
+	{
+		Uri current = ValidateSafeExternalHttpUrl(rawUrl);
+		bool startedHttps = current.Scheme == Uri.UriSchemeHttps;
+		for (int hop = 0; hop <= 8; hop++)
+		{
+			using var req = new HttpRequestMessage(method, current);
+			var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+			int code = (int)resp.StatusCode;
+			if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)
+			{
+				Uri loc = resp.Headers.Location;
+				resp.Dispose();
+				if (loc == null || hop == 8)
+					throw new InvalidOperationException("直链重定向次数过多或目标无效。");
+				Uri next = loc.IsAbsoluteUri ? loc : new Uri(current, loc);
+				if (startedHttps && next.Scheme != Uri.UriSchemeHttps)
+					throw new InvalidOperationException("安全拦截：拒绝 HTTPS 降级重定向至明文 HTTP。");
+				current = ValidateSafeExternalHttpUrl(next.AbsoluteUri);
+				continue;
+			}
+			return resp;
+		}
+		throw new InvalidOperationException("直链重定向异常。");
 	}
 
 	/// <summary>
@@ -267,7 +336,7 @@ public sealed class DownloadEngine
 			try
 			{
 				using var client = CreateDirectHttpClient(proxyUrl, TimeSpan.FromMinutes(30));
-				using var resp = await client.GetAsync(url.Trim(), HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+				using var resp = await SendSafeDirectAsync(client, HttpMethod.Get, url.Trim(), ct).ConfigureAwait(false);
 
 				if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
 				{
@@ -425,8 +494,7 @@ public sealed class DownloadEngine
 				item.DurationStr = "直链媒体";
 
 				using var client = CreateDirectHttpClient(proxyUrl, TimeSpan.FromSeconds(15));
-				using var req = new HttpRequestMessage(HttpMethod.Head, item.Url.Trim());
-				using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+				using var resp = await SendSafeDirectAsync(client, HttpMethod.Head, item.Url.Trim(), ct).ConfigureAwait(false);
 				if (resp.IsSuccessStatusCode)
 				{
 					string hdrName = ExtractHeaderFileName(resp);
@@ -862,7 +930,7 @@ public sealed class DownloadEngine
 			{
 				item.Status = attempt == 1 ? "直连下载中..." : $"直连重试 ({attempt}/3)...";
 				using var client = CreateDirectHttpClient(proxyUrl, TimeSpan.FromMinutes(30));
-				using var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+				using var resp = await SendSafeDirectAsync(client, HttpMethod.Get, url, ct).ConfigureAwait(false);
 
 				if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
 				{

@@ -46,13 +46,12 @@ internal static class UpdateChecker
 
 				string json = null;
 
-				// 多通道容灾获取版本信息（优先官方源与全球主流 Anycast CDN，最后再回退第三方加速镜像）
+				// 仅从官方 GitHub 与主流 Anycast CDN (jsDelivr) 获取版本元数据与 SHA256，
+				// 避免第三方代理镜像同时篡改 version.json 与校验哈希；大文件 ZIP 仍可经镜像加速并强制通过官方 SHA256 校验
 				string[] versionSources = new string[]
 				{
 					RawVersionUrl,
 					"https://cdn.jsdelivr.net/gh/100142armin-lgtm/VideoBatchStudio@main/version.json",
-					"https://ghfast.top/https://raw.githubusercontent.com/100142armin-lgtm/VideoBatchStudio/main/version.json",
-					"https://raw.gitmirror.com/100142armin-lgtm/VideoBatchStudio/main/version.json",
 					GitHubReleaseApiUrl
 				};
 

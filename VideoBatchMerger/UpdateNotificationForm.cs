@@ -355,7 +355,15 @@ internal sealed class UpdateNotificationForm : Form
 		if (string.IsNullOrWhiteSpace(value)) return false;
 		if (!Uri.TryCreate(value, UriKind.Absolute, out Uri uri) || uri.Scheme != Uri.UriSchemeHttps) return false;
 		string host = uri.Host.TrimEnd('.').ToLowerInvariant();
-		return host == "github.com" || host == "ghfast.top" || host == "ghproxy.net" || host == "objects.githubusercontent.com" || host == "cdn.jsdelivr.net" || host == "raw.gitmirror.com";
+		string path = uri.AbsolutePath ?? string.Empty;
+		if (host == "objects.githubusercontent.com") return true;
+		if (host == "github.com")
+			return path.StartsWith("/100142armin-lgtm/VideoBatchStudio/", StringComparison.OrdinalIgnoreCase);
+		if (host == "ghfast.top" || host == "ghproxy.net")
+			return path.IndexOf("/100142armin-lgtm/VideoBatchStudio/", StringComparison.OrdinalIgnoreCase) >= 0;
+		if (host == "cdn.jsdelivr.net" || host == "raw.gitmirror.com")
+			return path.IndexOf("/100142armin-lgtm/VideoBatchStudio", StringComparison.OrdinalIgnoreCase) >= 0;
+		return false;
 	}
 
 	private static void ApplyUpdateFilesInPlace(string sourceFolder, string targetFolder)

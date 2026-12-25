@@ -163,12 +163,14 @@ namespace VideoBatchMerger.CloudStyle
 			return info;
 		}
 
+		private static readonly string OfficialCloudHost = new Uri(BaseUrl).Host;
+
 		private static HttpClient CreateHttpClient(string proxyUrl, int timeoutSec = 30)
 		{
 			var handler = new HttpClientHandler
 			{
 				AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
-				AllowAutoRedirect = true
+				AllowAutoRedirect = false
 			};
 			if (!string.IsNullOrWhiteSpace(proxyUrl))
 			{
@@ -186,9 +188,44 @@ namespace VideoBatchMerger.CloudStyle
 
 		private static bool IsSafeCloudUrl(string url)
 		{
-			return !string.IsNullOrWhiteSpace(url)
-				&& Uri.TryCreate(url.Trim(), UriKind.Absolute, out Uri uri)
-				&& uri.Scheme == Uri.UriSchemeHttps;
+			if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url.Trim(), UriKind.Absolute, out Uri uri))
+				return false;
+			if (uri.Scheme != Uri.UriSchemeHttps) return false;
+			string host = (uri.Host ?? string.Empty).TrimEnd('.').ToLowerInvariant();
+			if (string.IsNullOrEmpty(host) || IPAddress.TryParse(host, out _)) return false;
+			return string.Equals(host, OfficialCloudHost, StringComparison.OrdinalIgnoreCase)
+				|| host.EndsWith(".r2.dev", StringComparison.OrdinalIgnoreCase)
+				|| host.EndsWith(".cloudflarestorage.com", StringComparison.OrdinalIgnoreCase)
+				|| host == "fonts.gstatic.com"
+				|| host == "fonts.googleapis.com";
+		}
+
+		private static async Task<HttpResponseMessage> GetSafeCloudResponseAsync(
+			HttpClient http,
+			string url,
+			HttpCompletionOption completion,
+			CancellationToken ct)
+		{
+			string current = url;
+			for (int hop = 0; hop <= 5; hop++)
+			{
+				if (!IsSafeCloudUrl(current))
+					throw new InvalidOperationException("安全拦截：拒绝访问非官方云端资源域名。");
+				var resp = await http.GetAsync(current, completion, ct).ConfigureAwait(false);
+				int code = (int)resp.StatusCode;
+				if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)
+				{
+					Uri loc = resp.Headers.Location;
+					resp.Dispose();
+					if (loc == null || hop == 5)
+						throw new InvalidOperationException("云端资源重定向异常。");
+					Uri next = loc.IsAbsoluteUri ? loc : new Uri(new Uri(current), loc);
+					current = next.AbsoluteUri;
+					continue;
+				}
+				return resp;
+			}
+			throw new InvalidOperationException("云端资源请求重定向过多。");
 		}
 
 		public static async Task<(List<CloudStyleItem> Items, int Total)> SearchItemsAsync(
@@ -307,7 +344,7 @@ namespace VideoBatchMerger.CloudStyle
 			try
 			{
 				using var http = CreateHttpClient(proxyUrl, 120);
-				using var resp = await http.GetAsync(item.WebmAlphaUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+				using var resp = await GetSafeCloudResponseAsync(http, item.WebmAlphaUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
 				resp.EnsureSuccessStatusCode();
 				using (var src = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
 				using (var dst = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -459,7 +496,9 @@ namespace VideoBatchMerger.CloudStyle
 							try
 							{
 								using var http = CreateHttpClient(proxyUrl, 45);
-								byte[] bytes = await http.GetByteArrayAsync(url).ConfigureAwait(false);
+								using var fresp = await GetSafeCloudResponseAsync(http, url, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+								fresp.EnsureSuccessStatusCode();
+								byte[] bytes = await fresp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
 								File.WriteAllBytes(part, bytes);
 								if (File.Exists(localTtf)) { try { File.Delete(localTtf); } catch { } }
 								File.Move(part, localTtf);
@@ -625,7 +664,7 @@ namespace VideoBatchMerger.CloudStyle
 				File.WriteAllText(manifestPath, remote.RawManifestJson, new UTF8Encoding(false));
 				statusCallback?.Invoke($"⬇️ 正在下载云端内核包 v{remote.EngineVersion}...");
 				using (var http = CreateHttpClient(proxyUrl, 60))
-				using (var resp = await http.GetAsync(remote.BundleUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+				using (var resp = await GetSafeCloudResponseAsync(http, remote.BundleUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
 				{
 					resp.EnsureSuccessStatusCode();
 					using (var src = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
@@ -639,7 +678,7 @@ namespace VideoBatchMerger.CloudStyle
 				var psi = new System.Diagnostics.ProcessStartInfo
 				{
 					FileName = rt.NodeExe,
-					Arguments = $"\"{rt.KernelUpdaterScript}\" --manifest-json \"{manifestPath}\" --bundle-json \"{bundlePath}\" --cache-dir \"{CacheRootDir}\" --current-seq {curState.EngineSeq}" + (allowSameSeq ? " --allow-same-seq" : ""),
+					Arguments = $"{ScriptBatch.ScriptBatchComposer.QuoteArg(rt.KernelUpdaterScript)} --manifest-json {ScriptBatch.ScriptBatchComposer.QuoteArg(manifestPath)} --bundle-json {ScriptBatch.ScriptBatchComposer.QuoteArg(bundlePath)} --cache-dir {ScriptBatch.ScriptBatchComposer.QuoteArg(CacheRootDir)} --current-seq {curState.EngineSeq}" + (allowSameSeq ? " --allow-same-seq" : ""),
 					UseShellExecute = false,
 					CreateNoWindow = true,
 					RedirectStandardOutput = true,

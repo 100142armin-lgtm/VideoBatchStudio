@@ -763,10 +763,18 @@ namespace VideoBatchMerger.ScriptBatch
 				_cloudWebGallery.CoreWebView2.Settings.AreHostObjectsAllowed = false;
 				_cloudWebGallery.CoreWebView2.Settings.IsStatusBarEnabled = false;
 
+				string expectedCloudHost = new Uri(CloudStyleClient.BaseUrl).Host;
+				bool IsTrustedCloudGalleryUri(string rawUri)
+				{
+					return !string.IsNullOrWhiteSpace(rawUri)
+						&& Uri.TryCreate(rawUri, UriKind.Absolute, out Uri parsed)
+						&& parsed.Scheme == Uri.UriSchemeHttps
+						&& string.Equals(parsed.Host, expectedCloudHost, StringComparison.OrdinalIgnoreCase);
+				}
+
 				_cloudWebGallery.CoreWebView2.NavigationStarting += (_, e) =>
 				{
-					if (string.IsNullOrEmpty(e.Uri) ||
-						!e.Uri.StartsWith(CloudStyleClient.BaseUrl, StringComparison.OrdinalIgnoreCase))
+					if (!IsTrustedCloudGalleryUri(e.Uri))
 					{
 						e.Cancel = true;
 					}
@@ -857,8 +865,7 @@ namespace VideoBatchMerger.ScriptBatch
 				{
 					try
 					{
-						if (string.IsNullOrEmpty(e.Source) ||
-							!e.Source.StartsWith(CloudStyleClient.BaseUrl, StringComparison.OrdinalIgnoreCase))
+						if (!IsTrustedCloudGalleryUri(e.Source))
 							return;
 						string raw = e.TryGetWebMessageAsString();
 						var msg = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(raw);

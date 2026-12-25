@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Web.Script.Serialization;
 using VideoBatchMerger.ScriptBatch;
+using VideoBatchMerger.Security;
 
 namespace VideoBatchMerger.SmartCompose
 {
@@ -126,6 +127,9 @@ namespace VideoBatchMerger.SmartCompose
 						if (loaded.ExportBitratePreset < 0 || loaded.ExportBitratePreset > 2) loaded.ExportBitratePreset = 0;
 						if (loaded.QcMinScriptMatchPercent < 50 || loaded.QcMinScriptMatchPercent > 100) loaded.QcMinScriptMatchPercent = 85;
 						if (loaded.SubtitleConfig == null) loaded.SubtitleConfig = ScriptBatchSettings.Load();
+						loaded.GoogleClientSecret = LocalSecretProtector.Unprotect(loaded.GoogleClientSecret);
+						loaded.GoogleAccessToken = LocalSecretProtector.Unprotect(loaded.GoogleAccessToken);
+						loaded.GoogleRefreshToken = LocalSecretProtector.Unprotect(loaded.GoogleRefreshToken);
 						return loaded;
 					}
 				}
@@ -145,8 +149,23 @@ namespace VideoBatchMerger.SmartCompose
 				{
 					Directory.CreateDirectory(dir);
 				}
-				string json = new JavaScriptSerializer().Serialize(this);
-				File.WriteAllText(AppDataPath, json, new UTF8Encoding(false));
+				string plainSecret = GoogleClientSecret;
+				string plainAccess = GoogleAccessToken;
+				string plainRefresh = GoogleRefreshToken;
+				try
+				{
+					GoogleClientSecret = LocalSecretProtector.Protect(plainSecret);
+					GoogleAccessToken = LocalSecretProtector.Protect(plainAccess);
+					GoogleRefreshToken = LocalSecretProtector.Protect(plainRefresh);
+					string json = new JavaScriptSerializer().Serialize(this);
+					File.WriteAllText(AppDataPath, json, new UTF8Encoding(false));
+				}
+				finally
+				{
+					GoogleClientSecret = plainSecret;
+					GoogleAccessToken = plainAccess;
+					GoogleRefreshToken = plainRefresh;
+				}
 			}
 			catch { }
 		}

@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
+using VideoBatchMerger.Security;
 
 namespace VideoBatchMerger.ScriptBatch
 {
@@ -103,7 +104,21 @@ namespace VideoBatchMerger.ScriptBatch
 					var items = serializer.Deserialize<List<ElevenLabsKeyItem>>(json);
 					if (items != null)
 					{
-						pool.Keys.AddRange(items);
+						bool hadLegacyPlain = false;
+						foreach (var it in items)
+						{
+							if (it == null) continue;
+							if (!string.IsNullOrWhiteSpace(it.ApiKey) && !it.ApiKey.StartsWith("dpapi:", StringComparison.Ordinal))
+								hadLegacyPlain = true;
+							it.ApiKey = LocalSecretProtector.Unprotect(it.ApiKey);
+							if (!string.IsNullOrWhiteSpace(it.ApiKey))
+								pool.Keys.Add(it);
+						}
+						if (hadLegacyPlain && pool.Keys.Count > 0)
+						{
+							// 无感将历史明文 Key 升级为 Windows DPAPI 密文存储
+							pool.Save();
+						}
 					}
 					if (loadedFromLegacyRoot && pool.Keys.Count > 0)
 					{
@@ -125,8 +140,18 @@ namespace VideoBatchMerger.ScriptBatch
 			{
 				try
 				{
+					var toStore = Keys.Select(k => new ElevenLabsKeyItem
+					{
+						ApiKey = LocalSecretProtector.Protect(k.ApiKey),
+						Status = k.Status,
+						Tier = k.Tier,
+						CharacterCount = k.CharacterCount,
+						CharacterLimit = k.CharacterLimit,
+						StatusDetail = k.StatusDetail,
+						LastChecked = k.LastChecked
+					}).ToList();
 					var serializer = new JavaScriptSerializer();
-					string json = serializer.Serialize(Keys);
+					string json = serializer.Serialize(toStore);
 					string dir = Path.GetDirectoryName(AppDataSettingsPath);
 					if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
 					File.WriteAllText(AppDataSettingsPath, json, new UTF8Encoding(false));

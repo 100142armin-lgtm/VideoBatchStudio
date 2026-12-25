@@ -2375,6 +2375,17 @@ namespace VideoBatchMerger.ScriptBatch
 				_webViewPreview.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
 				_webViewPreview.CoreWebView2.Settings.AreDevToolsEnabled = false;
 				_webViewPreview.CoreWebView2.Settings.AreHostObjectsAllowed = false;
+				_webViewPreview.CoreWebView2.NavigationStarting += (_, e) =>
+				{
+					if (string.IsNullOrWhiteSpace(e.Uri) ||
+						!Uri.TryCreate(e.Uri, UriKind.Absolute, out Uri navUri) ||
+						navUri.Scheme != Uri.UriSchemeHttps ||
+						!string.Equals(navUri.Host, "app-preview.local", StringComparison.OrdinalIgnoreCase))
+					{
+						e.Cancel = true;
+					}
+				};
+				_webViewPreview.CoreWebView2.NewWindowRequested += (_, e) => { e.Handled = true; };
 
 				_webViewPreview.WebMessageReceived -= OnWebViewMessageReceived;
 				_webViewPreview.WebMessageReceived += OnWebViewMessageReceived;
