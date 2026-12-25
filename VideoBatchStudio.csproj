@@ -49,5 +49,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>ScriptBatch\%(Filename)%(Extension)</TargetPath>
     </None>
+    <None Remove="VideoBatchMerger\ScriptBatch\cloud_render\**" />
+    <None Include="VideoBatchMerger\ScriptBatch\cloud_render\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>ScriptBatch\cloud_render\%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </None>
   </ItemGroup>
 </Project>

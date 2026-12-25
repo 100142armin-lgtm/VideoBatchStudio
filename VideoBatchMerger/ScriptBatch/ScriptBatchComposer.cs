@@ -1780,12 +1780,33 @@ namespace VideoBatchMerger.ScriptBatch
 				filterComplex.Append("[voice]anull[outa];");
 			}
 
-			// 压制 ASS 字幕 与 水印叠加
+			// 压制字幕（内置 ASS 或云端无损字幕）+ 可选云端特效 (粒子/边框/动画元素) + 水印叠加
+			var cloudCfg = settings.CloudStyle;
+			bool useCloudSub = cloudCfg != null && cloudCfg.HasCloudSubtitle && !string.IsNullOrWhiteSpace(item.SrtPath) && File.Exists(item.SrtPath);
+			bool useCloudFx = cloudCfg != null && cloudCfg.HasAnyCloudFx;
+			string currentV = "rawv";
+
+			if (!useCloudSub && useCloudFx)
+			{
+				var cloudFxOverlays = await CloudStyle.CloudStyleRenderEngine.PrepareCloudFxOverlaysAsync(
+					cloudCfg, null, msg => progressCallback?.Invoke(12, msg), ct);
+				CloudStyle.CloudStyleRenderEngine.AppendCloudFxToFilterGraph(
+					cloudFxOverlays, w, h, ref nextInputIdx, inputArgs, filterComplex, ref currentV);
+			}
+
 			string escapedAssPath = item.AssPath.Replace("\\", "/").Replace(":", "\\:").Replace("'", "'\\''");
 			bool hasWatermark = !string.IsNullOrEmpty(watermarkPngPath) && File.Exists(watermarkPngPath);
 
-			filterComplex.Append($"[rawv]ass='{escapedAssPath}'[v_sub];");
-			string currentV = "v_sub";
+			if (!useCloudSub)
+			{
+				filterComplex.Append($"[{currentV}]ass='{escapedAssPath}'[v_sub];");
+				currentV = "v_sub";
+			}
+			else
+			{
+				filterComplex.Append($"[{currentV}]null[v_sub];");
+				currentV = "v_sub";
+			}
 
 			if (hasWatermark)
 			{
@@ -1901,8 +1922,13 @@ namespace VideoBatchMerger.ScriptBatch
 				vcodec = "h264_qsv -global_quality 23";
 			}
 
+			string encodeTargetPath = useCloudSub
+				? Path.Combine(Path.GetDirectoryName(outputPath) ?? Path.GetTempPath(), ".vbs_cloud_base_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mp4")
+				: outputPath;
+
 			var (ok, exitCode, detail) = await ExecuteFfmpegEncodeAsync(
-				ffmpeg, inputArgs.ToString(), filterComplex.ToString(), audioMap, vcodec, totalDurText, totalDur, outputPath, item, progressCallback, ct);
+				ffmpeg, inputArgs.ToString(), filterComplex.ToString(), audioMap, vcodec, totalDurText, totalDur, encodeTargetPath, item,
+				(p, msg) => progressCallback?.Invoke(useCloudSub ? p / 2 : p, msg), ct);
 
 			if (!ok && !ct.IsCancellationRequested && vcodec != cpuFallbackCodec)
 			{
@@ -1910,14 +1936,52 @@ namespace VideoBatchMerger.ScriptBatch
 				{
 					lock (s_nvencLock) { s_nvencUsable = false; }
 				}
-				progressCallback?.Invoke(60, "检测到显卡编码器驱动版本受限，已自动切换 CPU 高速软编...");
+				progressCallback?.Invoke(useCloudSub ? 30 : 60, "检测到显卡编码器驱动版本受限，已自动切换 CPU 高速软编...");
 				(ok, exitCode, detail) = await ExecuteFfmpegEncodeAsync(
-					ffmpeg, inputArgs.ToString(), filterComplex.ToString(), audioMap, cpuFallbackCodec, totalDurText, totalDur, outputPath, item, progressCallback, ct);
+					ffmpeg, inputArgs.ToString(), filterComplex.ToString(), audioMap, cpuFallbackCodec, totalDurText, totalDur, encodeTargetPath, item,
+					(p, msg) => progressCallback?.Invoke(useCloudSub ? p / 2 : p, msg), ct);
 			}
 
-			if (ok) return true;
-			item.ErrorMessage = $"FFmpeg 渲染失败 (代码 {exitCode})" + (detail.Length > 0 ? $": {detail}" : "。请检查素材、GIF 贴纸和编码器设置。");
-			return false;
+			if (!ok)
+			{
+				try { if (useCloudSub && File.Exists(encodeTargetPath)) File.Delete(encodeTargetPath); } catch { }
+				item.ErrorMessage = $"FFmpeg 渲染失败 (代码 {exitCode})" + (detail.Length > 0 ? $": {detail}" : "。请检查素材、GIF 贴纸和编码器设置。");
+				return false;
+			}
+
+			if (!useCloudSub) return true;
+
+			try
+			{
+				string wordsPath = item.SrtPath + ".words.json";
+				var userOverrides = CloudStyle.CloudStyleClient.BuildUserOverridesDict(settings);
+				await CloudStyle.CloudStyleRenderEngine.RenderCloudSubtitleAndFxAsync(
+					cloudCfg,
+					encodeTargetPath,
+					item.SrtPath,
+					File.Exists(wordsPath) ? wordsPath : null,
+					outputPath,
+					ffmpeg,
+					null,
+					1,
+					settings.HardwareEncoder,
+					null,
+					Path.GetDirectoryName(outputPath) ?? Path.GetTempPath(),
+					p => progressCallback?.Invoke(50 + p / 2, $"正在无损渲染云端字幕 [{cloudCfg.SubtitleCode}] ({p}%)..."),
+					msg => progressCallback?.Invoke(52, msg),
+					ct,
+					userOverrides);
+				return true;
+			}
+			catch (Exception cex)
+			{
+				item.ErrorMessage = cex.Message;
+				return false;
+			}
+			finally
+			{
+				try { if (File.Exists(encodeTargetPath)) File.Delete(encodeTargetPath); } catch { }
+			}
 		}
 
 		private static async Task<(bool Ok, int ExitCode, string Detail)> ExecuteFfmpegEncodeAsync(

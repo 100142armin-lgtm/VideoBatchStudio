@@ -1,16 +1,16 @@
 {
-    "version": "10.0.4",
-    "releaseDate": "2026-12-05",
-    "title": "VideoBatchStudio V10.0.4 品牌名称统一与全链路安全加固",
+    "version": "10.1.0",
+    "releaseDate": "2026-12-25",
+    "title": "VideoBatchStudio V10.1.0 全新升级：1,614+ 款云端字幕/特效库、视频拼屏批量工作台、直链高速下载与适老高清护眼主题",
     "changelog": [
-        "【品牌与版本统一】软件窗口标题、升级弹窗与程序集元数据全面统一为 VideoBatchStudio V10.0.4，去除旧中文名称",
-        "【安全加固·组件校验】下载器面板补装 yt-dlp.exe 统一接入 ComponentManager 托管安装，强制官方 HTTPS 源与 SHA256 哈希校验（修复 M1）",
-        "【安全加固·自动更新】静默自动更新强制要求有效 64 位 SHA256 校验值并优先连接官方与主流 CDN 元数据源（修复 L1）",
-        "【安全加固·密钥隔离与 OAuth PKCE】ElevenLabs 密钥池统一迁移至当前用户 AppData 目录防止误打包泄露，Google OAuth 2.0 授权升级支持 RFC 7636 PKCE (S256)，补齐 WebView2 主机对象禁用及极端文件名兜底（修复 L2/L3/I1/I2）"
+        "【视觉清晰度与适老化升级】原生开启 Windows 高分屏高清渲染（彻底消除 125%/150%/200% 缩放发糊）；底部新增一键切换「🌙 深色高清 / ☀️ 清爽浅白 / 🌿 护眼豆沙绿」三套高对比主题与「Aa 标准 / Aa 大字(+15%) / Aa 超大(+30%)」三档字号，自动永久记忆重启即恢复",
+        "【视频拼屏 · 谷歌表格批量工作台 + 本机模式全面增强】新增谷歌表格批量拉取（A-Z 列映射、2~5 格全区域预下载、源链接指纹防旧批次串行）、画中画自由拖拽/8角缩放/圆角描边/安全区与批量同步、1~8 路并发上传实时进度条与失败一键重传、工作台分栏自由拖拽；本机手动模式同步补齐「接缝羽化融合 (0~80 px)」并修复预览画布上下边缘遮挡",
+        "【云端字幕与特效库 · 1,614+ 款无损接入】「🤖 智能合成」与「📝 文案成片」双工作区接入动态字幕 (S-*)、滚动字幕 (O-*)、短码 (C-*) 与粒子特效/动态边框/动画元素 (E-*)，支持一键同步最新云端渲染内核 (v8.0.2) 与 9:16 实时无缓存同步预览",
+        "【原生 HTTP(S) 媒体直链高速下载】「视频下载」「视频拼屏」「智能合成」全面支持 muse.ai/files/.../*.mp4 及各类 CDN/OSS/S3 直链高速下载，彻底绕过 yt-dlp 面对 HTTP 103 等响应时的解析失败，并内置 30 秒停滞看门狗与失败自动兜底"
     ],
-    "downloadUrl": "https://github.com/100142armin-lgtm/VideoBatchStudio/releases/tag/v10.0.4",
-    "portableZipUrl": "https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v10.0.4/VideoBatchStudio_Portable.zip",
-    "fastPortableZipUrl": "https://ghfast.top/https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v10.0.4/VideoBatchStudio_Portable.zip",
-    "exeUrl": "https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v10.0.4/VideoBatchStudio.exe",
-    "sha256": "c3bdddba0d546d2fb6420dfa2e72fcb8c7ec42236224ac0f942a5fc1850e490b"
+    "downloadUrl": "https://github.com/100142armin-lgtm/VideoBatchStudio/releases/tag/v10.1.0",
+    "portableZipUrl": "https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v10.1.0/VideoBatchStudio_Portable.zip",
+    "fastPortableZipUrl": "https://ghfast.top/https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v10.1.0/VideoBatchStudio_Portable.zip",
+    "exeUrl": "https://github.com/100142armin-lgtm/VideoBatchStudio/releases/download/v10.1.0/VideoBatchStudio.exe",
+    "sha256": ""
 }

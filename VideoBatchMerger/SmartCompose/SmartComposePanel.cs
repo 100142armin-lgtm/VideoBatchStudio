@@ -105,10 +105,14 @@ namespace VideoBatchMerger.SmartCompose
 			"SmartComposePreview"
 		);
 		private string _currentPreviewVideoUrl = string.Empty;
+		private string _currentPreviewThumbUrl = string.Empty;
 		private string _currentPreviewTaskKey = string.Empty;
 		private int _previewLoadSeq;
 
 		// Right Collapsible Cards Container
+		private FlowLayoutPanel _rightConfigStack;
+		private Panel _pnlSettingsLockedBanner;
+		private Button _btnRefreshTasks;
 		private Panel _cardCloudWrapper;
 		private Panel _cardLocalWrapper;
 		private Label _lblGoogleAuthStatus;
@@ -154,6 +158,7 @@ namespace VideoBatchMerger.SmartCompose
 		private NumericUpDown _numSubSize;
 		private NumericUpDown _numSubPosY;
 		private NumericUpDown _numSubOffX;
+		private CloudStyle.CloudFxInspectorControl _cloudFxInspector;
 
 		// Watermark Controls
 		private CheckBox _chkWmEnabled;
@@ -416,8 +421,8 @@ namespace VideoBatchMerger.SmartCompose
 
 			var tabTasks = new TabPage("📋 任务队列") { BackColor = BgDark, ForeColor = TextPrimary, Padding = new Padding(6) };
 			var taskTool = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, FlowDirection = FlowDirection.LeftToRight };
-			var btnRefreshTasks = MakeBtn("🔄 拉取", AccentBlue, Color.White, 76, 30);
-			btnRefreshTasks.Click += async (_, _) => await RefreshTasksAsync();
+			_btnRefreshTasks = MakeBtn("🔄 拉取", AccentBlue, Color.White, 76, 30);
+			_btnRefreshTasks.Click += async (_, _) => await RefreshTasksAsync();
 			_btnRetryUpload = MakeBtn("🔁 重试上传", AccentGreen, Color.White, 92, 30);
 			_btnRetryUpload.Click += async (_, _) => await RetrySelectedUploadAsync();
 			_btnDeleteSelected = MakeBtn("🗑 删除", Color.FromArgb(127, 29, 29), Color.White, 72, 30);
@@ -445,7 +450,7 @@ namespace VideoBatchMerger.SmartCompose
 				Directory.CreateDirectory(cacheDir);
 				Process.Start(new ProcessStartInfo { FileName = cacheDir, UseShellExecute = true });
 			};
-			taskTool.Controls.Add(btnRefreshTasks);
+			taskTool.Controls.Add(_btnRefreshTasks);
 			taskTool.Controls.Add(_btnRetryUpload);
 			taskTool.Controls.Add(_btnDeleteSelected);
 			taskTool.Controls.Add(_btnClearTasks);
@@ -583,6 +588,29 @@ namespace VideoBatchMerger.SmartCompose
 
 		private Control BuildRightConfigPanel()
 		{
+			var outer = new Panel
+			{
+				Dock = DockStyle.Fill,
+				BackColor = BgDark
+			};
+
+			_pnlSettingsLockedBanner = new Panel
+			{
+				Dock = DockStyle.Top,
+				Height = 32,
+				BackColor = Color.FromArgb(120, 53, 15),
+				Padding = new Padding(10, 0, 10, 0),
+				Visible = false
+			};
+			_pnlSettingsLockedBanner.Controls.Add(new Label
+			{
+				Text = "🔒 合成进行中，参数已锁定（停止或完成后自动解锁）",
+				Dock = DockStyle.Fill,
+				ForeColor = Color.FromArgb(254, 243, 199),
+				Font = new Font("Microsoft YaHei UI", 8.4f, FontStyle.Bold),
+				TextAlign = ContentAlignment.MiddleLeft
+			});
+
 			var scroll = new LiveScrollPanel
 			{
 				Dock = DockStyle.Fill,
@@ -600,6 +628,7 @@ namespace VideoBatchMerger.SmartCompose
 				Width = 330,
 				BackColor = BgDark
 			};
+			_rightConfigStack = stack;
 			scroll.SizeChanged += (_, _) =>
 			{
 				int targetW = Math.Max(290, scroll.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 20);
@@ -706,7 +735,15 @@ namespace VideoBatchMerger.SmartCompose
 			});
 			var localInRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
 			_txtLocalInputDir = MakeTextBox(215);
-			_txtLocalInputDir.Leave += (_, _) => SaveSettingsFromUi();
+			_txtLocalInputDir.Leave += (_, _) =>
+			{
+				string prev = _settings.LocalInputRootDir ?? string.Empty;
+				SaveSettingsFromUi();
+				if (_settings.SourceMode == 1 && !string.Equals(prev, _settings.LocalInputRootDir, StringComparison.OrdinalIgnoreCase) && Directory.Exists(_settings.LocalInputRootDir))
+				{
+					LoadLocalTasks();
+				}
+			};
 			var btnBrowseIn = MakeBtn("浏览...", AccentBlue, Color.White, 70, 25);
 			btnBrowseIn.Click += (_, _) =>
 			{
@@ -769,10 +806,10 @@ namespace VideoBatchMerger.SmartCompose
 			subBody.Controls.Add(_lblSubPresetSummary);
 
 			var subBtns = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 0, 0, 6) };
-			var btnPickPreset = MakeBtn("🎨 爆款字幕预设库", AccentBlue, Color.White, 142, 28);
+			var btnPickPreset = MakeBtn("🎨 字幕预设 / 云端库", AccentBlue, Color.White, 142, 28);
 			btnPickPreset.Click += (_, _) =>
 			{
-				using var dlg = new SubtitlePresetDialog(_subtitleSettings, OnSubtitleSettingsChanged);
+				using var dlg = new SubtitlePresetDialog(_subtitleSettings, OnSubtitleSettingsChanged, _settings.ProxyUrl);
 				dlg.ShowDialog(this);
 				OnSubtitleSettingsChanged();
 			};
@@ -800,6 +837,20 @@ namespace VideoBatchMerger.SmartCompose
 			subPosRow.Controls.Add(_numSubOffX);
 			subBody.Controls.Add(subPosRow);
 			stack.Controls.Add(CreateCollapsibleCard("🎨 爆款字幕视觉模板与位置", subBody, expanded: true));
+
+			// 3.5 云端特效实时微调卡片（紧邻字幕卡片，边看 9:16 预览边滑杆调位置/大小/透明度/蒙版）
+			_cloudFxInspector = new CloudStyle.CloudFxInspectorControl(
+				() => _subtitleSettings,
+				() => { RefreshSubtitleSummary(); PushStateToWebPreview(); },
+				() => PersistSubtitleConfig(),
+				() =>
+				{
+					using var dlg = new SubtitlePresetDialog(_subtitleSettings, OnSubtitleSettingsChanged, _settings.ProxyUrl, openCloudTab: true);
+					dlg.ShowDialog(this);
+					OnSubtitleSettingsChanged();
+				});
+			bool expandSmartFx = _subtitleSettings?.CloudStyle != null && _subtitleSettings.CloudStyle.HasAnyCloudEffect;
+			stack.Controls.Add(CreateCollapsibleCard("✨ 云端特效微调 (动画元素 · 粒子 · 边框 · 蒙版)", _cloudFxInspector, expanded: expandSmartFx));
 
 			// 4. 视频水印设置卡片（与文案成片同款文字/图片水印 + 实时拖拽联动）
 			var wmBody = MakeBodyFlow();
@@ -965,7 +1016,9 @@ namespace VideoBatchMerger.SmartCompose
 			stack.Controls.Add(CreateCollapsibleCard("🎵 音频均衡、画质档位与导出", exportBody, expanded: false));
 
 			scroll.Controls.Add(stack);
-			return scroll;
+			outer.Controls.Add(scroll);
+			outer.Controls.Add(_pnlSettingsLockedBanner);
+			return outer;
 		}
 
 		private Panel CreateCollapsibleCard(string title, FlowLayoutPanel body, bool expanded)
@@ -1040,6 +1093,20 @@ namespace VideoBatchMerger.SmartCompose
 				// 媒体虚拟主机仅放临时预览 MP4，需允许 app-smart-preview.local 通过 CORS 读取视频帧绘制到 Canvas
 				_webViewPreview.CoreWebView2.SetVirtualHostNameToFolderMapping(
 					"app-smart-media.local", _previewCacheDir, CoreWebView2HostResourceAccessKind.Allow);
+				var activeKernel = CloudStyle.CloudStyleClient.GetActiveKernelState();
+				string cloudKernelDir = activeKernel.KernelDir;
+				if (Directory.Exists(cloudKernelDir))
+				{
+					_webViewPreview.CoreWebView2.SetVirtualHostNameToFolderMapping(
+						"app-cloud-kernel.local", cloudKernelDir, CoreWebView2HostResourceAccessKind.Allow);
+				}
+				CloudStyle.CloudStyleClient.KernelChanged -= OnCloudKernelChanged;
+				CloudStyle.CloudStyleClient.KernelChanged += OnCloudKernelChanged;
+				Disposed -= OnSmartPanelDisposedDetachKernel;
+				Disposed += OnSmartPanelDisposedDetachKernel;
+				Directory.CreateDirectory(CloudStyle.CloudStyleClient.CacheRootDir);
+				_webViewPreview.CoreWebView2.SetVirtualHostNameToFolderMapping(
+					"app-cloud-cache.local", CloudStyle.CloudStyleClient.CacheRootDir, CoreWebView2HostResourceAccessKind.Allow);
 				_webViewPreview.WebMessageReceived -= OnWebViewMessageReceived;
 				_webViewPreview.WebMessageReceived += OnWebViewMessageReceived;
 				_webViewPreview.NavigationCompleted += (_, _) =>
@@ -1047,7 +1114,33 @@ namespace VideoBatchMerger.SmartCompose
 					_webViewReady = true;
 					PushStateToWebPreview();
 				};
-				_webViewPreview.CoreWebView2.Navigate("https://app-smart-preview.local/preview.html");
+				_webViewPreview.CoreWebView2.Navigate($"https://app-smart-preview.local/preview.html?kseq={activeKernel.EngineSeq}");
+			}
+			catch { }
+		}
+
+		private void OnSmartPanelDisposedDetachKernel(object sender, EventArgs e)
+		{
+			CloudStyle.CloudStyleClient.KernelChanged -= OnCloudKernelChanged;
+		}
+
+		private void OnCloudKernelChanged()
+		{
+			if (IsDisposed) return;
+			if (InvokeRequired) { try { BeginInvoke(new Action(OnCloudKernelChanged)); } catch { } return; }
+			try
+			{
+				if (_webViewPreview?.CoreWebView2 == null) return;
+				var activeKernel = CloudStyle.CloudStyleClient.GetActiveKernelState();
+				string cloudKernelDir = activeKernel.KernelDir;
+				if (Directory.Exists(cloudKernelDir))
+				{
+					try { _webViewPreview.CoreWebView2.ClearVirtualHostNameToFolderMapping("app-cloud-kernel.local"); } catch { }
+					_webViewPreview.CoreWebView2.SetVirtualHostNameToFolderMapping(
+						"app-cloud-kernel.local", cloudKernelDir, CoreWebView2HostResourceAccessKind.Allow);
+				}
+				_webViewReady = false;
+				_webViewPreview.CoreWebView2.Navigate($"https://app-smart-preview.local/preview.html?kseq={activeKernel.EngineSeq}&_r={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
 			}
 			catch { }
 		}
@@ -1068,6 +1161,7 @@ namespace VideoBatchMerger.SmartCompose
 				var payload = msg.ContainsKey("payload") ? msg["payload"] as Dictionary<string, object> : null;
 				if (payload == null) return;
 
+				if (_isRunning) return;
 				if (action == "subtitle_drag")
 				{
 					int subX = Convert.ToInt32(payload["x"]);
@@ -1085,6 +1179,36 @@ namespace VideoBatchMerger.SmartCompose
 						}
 						finally { _isLoadingUi = false; }
 					});
+				}
+				else if (action == "cloud_fx_drag" || action == "cloud_fx_scale")
+				{
+					string slot = payload.ContainsKey("slot") ? payload["slot"]?.ToString() : null;
+					var cfg = _subtitleSettings.CloudStyle ?? (_subtitleSettings.CloudStyle = new CloudStyle.CloudStyleConfig());
+					if (action == "cloud_fx_drag")
+					{
+						float xPct = Math.Max(0f, Math.Min(100f, Convert.ToSingle(payload["xPercent"])));
+						float yPct = Math.Max(0f, Math.Min(100f, Convert.ToSingle(payload["yPercent"])));
+						if (string.Equals(slot, "particle", StringComparison.OrdinalIgnoreCase))
+						{
+							cfg.ParticleXPercent = xPct;
+							cfg.ParticleYPercent = yPct;
+						}
+						else if (string.Equals(slot, "element", StringComparison.OrdinalIgnoreCase))
+						{
+							cfg.ElementXPercent = xPct;
+							cfg.ElementYPercent = yPct;
+						}
+					}
+					else if (action == "cloud_fx_scale")
+					{
+						int sc = Convert.ToInt32(payload["scalePct"]);
+						if (string.Equals(slot, "particle", StringComparison.OrdinalIgnoreCase))
+							cfg.ParticleScalePercent = Math.Max(40, Math.Min(140, sc));
+						else if (string.Equals(slot, "element", StringComparison.OrdinalIgnoreCase))
+							cfg.ElementScalePercent = Math.Max(10, Math.Min(100, sc));
+					}
+					PersistSubtitleConfig();
+					RunOnUi(() => _cloudFxInspector?.RefreshFromSettings());
 				}
 				else if (action == "watermark_drag")
 				{
@@ -1137,6 +1261,32 @@ namespace VideoBatchMerger.SmartCompose
 					catch { }
 				}
 
+				Dictionary<string, object> cloudPreview = null;
+				var cloudCfg = _subtitleSettings.CloudStyle;
+				if (cloudCfg != null && cloudCfg.HasAnyCloudEffect)
+				{
+					if (!CloudStyle.CloudStyleClient.TryGetCachedPreviewPayload(cloudCfg, out cloudPreview))
+					{
+						var cfgCopy = cloudCfg.Clone();
+						string proxyCopy = _settings.ProxyUrl;
+						_ = Task.Run(async () =>
+						{
+							try
+							{
+								await CloudStyle.CloudStyleClient.PreparePreviewPayloadAsync(cfgCopy, proxyCopy, CancellationToken.None).ConfigureAwait(false);
+								RunOnUi(PushStateToWebPreview);
+							}
+							catch { }
+						});
+					}
+					else if (cloudPreview != null)
+					{
+						cloudPreview = CloudStyle.CloudStyleClient.AttachLiveFxConfig(cloudPreview, cloudCfg);
+						cloudPreview["enabled"] = _settings.BurnSubtitlesEnabled && cloudCfg.HasCloudSubtitle;
+						cloudPreview["overrides"] = CloudStyle.CloudStyleClient.BuildUserOverridesDict(_subtitleSettings);
+					}
+				}
+
 				var dto = new Dictionary<string, object>
 				{
 					["subtitleText"] = _settings.BurnSubtitlesEnabled ? sampleText : string.Empty,
@@ -1180,10 +1330,13 @@ namespace VideoBatchMerger.SmartCompose
 					["watermarkPosition"] = _subtitleSettings.WatermarkPosition,
 					["watermarkOffsetX"] = _subtitleSettings.WatermarkOffsetX,
 					["watermarkOffsetY"] = _subtitleSettings.WatermarkOffsetY,
-					["bgVideoUrl"] = _currentPreviewVideoUrl ?? string.Empty
+					["bgVideoUrl"] = _currentPreviewVideoUrl ?? string.Empty,
+					["bgThumbnailDataUrl"] = _currentPreviewThumbUrl ?? string.Empty,
+					["cloudPreview"] = cloudPreview,
+					["locked"] = _isRunning
 				};
 
-				string json = new JavaScriptSerializer().Serialize(dto);
+				string json = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 }.Serialize(dto);
 				_webViewPreview.CoreWebView2.ExecuteScriptAsync($"window.updateFromHost({json});");
 			}
 			catch { }
@@ -1191,6 +1344,7 @@ namespace VideoBatchMerger.SmartCompose
 
 		private void SwitchWorkspaceMode(int mode)
 		{
+			if (_isRunning) return;
 			_settings.SourceMode = mode;
 			_settings.Save();
 			ApplyWorkspaceIsolationUi();
@@ -1401,8 +1555,26 @@ namespace VideoBatchMerger.SmartCompose
 
 		private void RefreshSubtitleSummary()
 		{
+			_cloudFxInspector?.RefreshFromSettings();
 			var preset = SubtitlePresetCatalog.GetById(_subtitleSettings.SubtitleStyleId);
-			_lblSubPresetSummary.Text = $"当前预设：{preset.Name} ({_subtitleSettings.SubtitleFontSize}px)";
+			var cloud = _subtitleSettings.CloudStyle;
+			if (cloud != null && cloud.HasAnyCloudEffect)
+			{
+				string baseLabel = cloud.HasCloudSubtitle
+					? $"☁️ 云端字幕：{cloud.SubtitleCode} {cloud.SubtitleTitle}"
+					: $"内置预设：{preset.Name} ({_subtitleSettings.SubtitleFontSize}px)";
+				var fx = new List<string>();
+				if (!string.IsNullOrWhiteSpace(cloud.ParticleCode)) fx.Add("粒子:" + cloud.ParticleCode);
+				if (!string.IsNullOrWhiteSpace(cloud.BorderCode)) fx.Add("边框:" + cloud.BorderCode);
+				if (!string.IsNullOrWhiteSpace(cloud.ElementCode)) fx.Add("元素:" + cloud.ElementCode);
+				_lblSubPresetSummary.Text = fx.Count > 0 ? $"{baseLabel} + {string.Join("/", fx)}" : baseLabel;
+				_lblSubPresetSummary.ForeColor = Color.FromArgb(52, 211, 153);
+			}
+			else
+			{
+				_lblSubPresetSummary.Text = $"当前预设：{preset.Name} ({_subtitleSettings.SubtitleFontSize}px)";
+				_lblSubPresetSummary.ForeColor = Color.FromArgb(125, 211, 252);
+			}
 		}
 
 		private void ImportGoogleClientSecret()
@@ -1590,6 +1762,7 @@ namespace VideoBatchMerger.SmartCompose
 			if (_tasks.Count == 0)
 			{
 				_currentPreviewVideoUrl = string.Empty;
+				_currentPreviewThumbUrl = string.Empty;
 				_currentPreviewTaskKey = string.Empty;
 			}
 			RenderTaskGrid();
@@ -1608,6 +1781,7 @@ namespace VideoBatchMerger.SmartCompose
 			_doneCount = 0;
 			_failCount = 0;
 			_currentPreviewVideoUrl = string.Empty;
+			_currentPreviewThumbUrl = string.Empty;
 			_currentPreviewTaskKey = string.Empty;
 			RenderTaskGrid();
 			UpdateGlobalStatsLabel();
@@ -1900,9 +2074,10 @@ namespace VideoBatchMerger.SmartCompose
 		{
 			if (_tasks.Count == 0)
 			{
-				if (!string.IsNullOrEmpty(_currentPreviewVideoUrl))
+				if (!string.IsNullOrEmpty(_currentPreviewVideoUrl) || !string.IsNullOrEmpty(_currentPreviewThumbUrl))
 				{
 					_currentPreviewVideoUrl = string.Empty;
+					_currentPreviewThumbUrl = string.Empty;
 					_currentPreviewTaskKey = string.Empty;
 					PushStateToWebPreview();
 				}
@@ -1929,9 +2104,9 @@ namespace VideoBatchMerger.SmartCompose
 
 				if (!string.IsNullOrWhiteSpace(task.LocalSourceFolder) && Directory.Exists(task.LocalSourceFolder))
 				{
-					var exts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mp4", ".mov", ".mkv", ".webm", ".m4v" };
-					var firstVid = Directory.GetFiles(task.LocalSourceFolder, "*.*", SearchOption.TopDirectoryOnly)
-						.Where(f => exts.Contains(Path.GetExtension(f)))
+					var exts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mp4", ".mov", ".mkv", ".ts", ".webm", ".m4v", ".avi", ".flv" };
+					var firstVid = Directory.GetFiles(task.LocalSourceFolder, "*.*", SearchOption.AllDirectories)
+						.Where(f => exts.Contains(Path.GetExtension(f)) && new FileInfo(f).Length >= 16 * 1024)
 						.OrderBy(f => Path.GetFileName(f), Comparer<string>.Create(GoogleWorkspaceClient.CompareNatural))
 						.FirstOrDefault();
 					if (!string.IsNullOrEmpty(firstVid))
@@ -1989,26 +2164,77 @@ namespace VideoBatchMerger.SmartCompose
 
 				if (!string.IsNullOrEmpty(localPreviewFile) && File.Exists(localPreviewFile))
 				{
+					string thumbUrl = await Task.Run(() => ExtractPreviewThumbnailUrl(localPreviewFile));
+					if (seq != _previewLoadSeq) return;
+
+					string extLow = Path.GetExtension(localPreviewFile)?.ToLowerInvariant() ?? string.Empty;
 					string fileName = Uri.EscapeDataString(Path.GetFileName(localPreviewFile));
-					_currentPreviewVideoUrl = $"https://app-smart-media.local/{fileName}?v={DateTime.UtcNow.Ticks}";
+					_currentPreviewVideoUrl = (extLow == ".mp4" || extLow == ".webm")
+						? $"https://app-smart-media.local/{fileName}?v={DateTime.UtcNow.Ticks}"
+						: string.Empty;
+					_currentPreviewThumbUrl = thumbUrl ?? string.Empty;
 					RunOnUi(() =>
 					{
-						_lblPreviewHint.Text = "📱 9:16 实时素材预览（点下方【▶ 动效】播放素材，鼠标直接拖拽字幕/水印）";
+						if (!_isRunning) _lblPreviewHint.Text = "📱 9:16 实时素材预览（点下方【▶ 动效】播放素材，鼠标直接拖拽字幕/水印）";
 						PushStateToWebPreview();
 					});
 				}
 				else
 				{
-					RunOnUi(() => _lblPreviewHint.Text = "📱 9:16 实时可视化预览（鼠标直接拖拽字幕/水印位置）");
+					_currentPreviewVideoUrl = string.Empty;
+					_currentPreviewThumbUrl = string.Empty;
+					RunOnUi(() =>
+					{
+						if (!_isRunning) _lblPreviewHint.Text = "📱 9:16 实时可视化预览（鼠标直接拖拽字幕/水印位置）";
+						PushStateToWebPreview();
+					});
 				}
 			}
 			catch
 			{
 				if (seq == _previewLoadSeq)
 				{
-					RunOnUi(() => _lblPreviewHint.Text = "📱 9:16 实时可视化预览（鼠标直接拖拽字幕/水印位置）");
+					RunOnUi(() => { if (!_isRunning) _lblPreviewHint.Text = "📱 9:16 实时可视化预览（鼠标直接拖拽字幕/水印位置）"; });
 				}
 			}
+		}
+
+		private string ExtractPreviewThumbnailUrl(string videoPath)
+		{
+			try
+			{
+				string baseName = Path.GetFileNameWithoutExtension(videoPath);
+				string thumbName = $"thumb_{baseName}.jpg";
+				string thumbPath = Path.Combine(_previewCacheDir, thumbName);
+				if (!File.Exists(thumbPath) || new FileInfo(thumbPath).Length < 256)
+				{
+					string ffmpeg = ScriptBatchComposer.FindFfmpegExe();
+					foreach (string seekArg in new[] { "-ss 00:00:01", "-ss 00:00:00" })
+					{
+						try
+						{
+							var psi = new ProcessStartInfo
+							{
+								FileName = ffmpeg,
+								Arguments = $"-y -loglevel error {seekArg} -i {ScriptBatchComposer.QuoteArg(videoPath)} -vframes 1 -vf \"scale='min(720,iw)':-2\" -q:v 3 {ScriptBatchComposer.QuoteArg(thumbPath)}",
+								CreateNoWindow = true,
+								UseShellExecute = false
+							};
+							using var proc = Process.Start(psi);
+							if (proc != null && proc.WaitForExit(8000) && proc.ExitCode == 0 && File.Exists(thumbPath) && new FileInfo(thumbPath).Length >= 256)
+								break;
+							try { if (proc != null && !proc.HasExited) proc.Kill(); } catch { }
+						}
+						catch { }
+					}
+				}
+				if (File.Exists(thumbPath) && new FileInfo(thumbPath).Length >= 256)
+				{
+					return $"https://app-smart-media.local/{Uri.EscapeDataString(thumbName)}?v={DateTime.UtcNow.Ticks}";
+				}
+			}
+			catch { }
+			return string.Empty;
 		}
 
 		private async Task StartPipelineAsync()
@@ -2031,18 +2257,20 @@ namespace VideoBatchMerger.SmartCompose
 			_failCount = 0;
 			_btnStart.Enabled = false;
 			_btnStop.Enabled = true;
-			_btnDeleteSelected.Enabled = false;
-			_btnClearTasks.Enabled = false;
-			_btnRetryUpload.Enabled = false;
+			SetSynthesisLockState(true);
 			_cts = new CancellationTokenSource();
 			_batchClock.Restart();
 			_clockTimer.Start();
+
+			// 启动瞬间冻结一份字幕/水印/云端样式快照，确保整批成片与锁定时的实时预览 100% 一致
+			var snapSer = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
+			var frozenSubtitle = snapSer.Deserialize<ScriptBatchSettings>(snapSer.Serialize(_subtitleSettings)) ?? _subtitleSettings;
 
 			AppendPlainLog(new PlainLogEntry
 			{
 				Level = PlainLogLevel.Info,
 				Stage = "批量启动",
-				Title = $"开始执行批量智能合成队列（共 {_tasks.Count} 条任务）..."
+				Title = $"开始执行批量智能合成队列（共 {_tasks.Count} 条任务，参数已锁定）..."
 			});
 
 			try
@@ -2063,7 +2291,7 @@ namespace VideoBatchMerger.SmartCompose
 					var task = _tasks[i];
 					if (task.Status == "已完成") { Interlocked.Increment(ref _doneCount); continue; }
 
-					var prod = await SmartComposeEngine.ProduceAndQcTaskAsync(task, _settings, _subtitleSettings, cb, _cts.Token);
+					var prod = await SmartComposeEngine.ProduceAndQcTaskAsync(task, _settings, frozenSubtitle, cb, _cts.Token);
 					if (prod.ReadyForUpload)
 					{
 						var capturedTask = task;
@@ -2126,12 +2354,31 @@ namespace VideoBatchMerger.SmartCompose
 				_clockTimer.Stop();
 				_btnStart.Enabled = true;
 				_btnStop.Enabled = false;
-				_btnDeleteSelected.Enabled = true;
-				_btnClearTasks.Enabled = true;
-				_btnRetryUpload.Enabled = true;
+				SetSynthesisLockState(false);
 				UpdateGlobalStatsLabel();
 				RenderTaskGrid();
 			}
+		}
+
+		private void SetSynthesisLockState(bool locked)
+		{
+			if (_rightConfigStack != null) _rightConfigStack.Enabled = !locked;
+			if (_pnlSettingsLockedBanner != null) _pnlSettingsLockedBanner.Visible = locked;
+			if (_btnModeCloud != null) _btnModeCloud.Enabled = !locked;
+			if (_btnModeLocal != null) _btnModeLocal.Enabled = !locked;
+			if (_btnRefreshTasks != null) _btnRefreshTasks.Enabled = !locked;
+			if (_btnDeleteSelected != null) _btnDeleteSelected.Enabled = !locked;
+			if (_btnClearTasks != null) _btnClearTasks.Enabled = !locked;
+			if (_btnRetryUpload != null) _btnRetryUpload.Enabled = !locked;
+			if (_lblPreviewHint != null)
+			{
+				_lblPreviewHint.Text = locked
+					? "🔒 合成进行中，参数与预览拖拽已锁定（停止或完成后自动解锁）"
+					: (string.IsNullOrWhiteSpace(_currentPreviewVideoUrl)
+						? "📱 9:16 实时可视化预览（鼠标直接拖拽字幕/水印位置）"
+						: "📱 9:16 实时素材预览（点下方【▶ 动效】播放素材，鼠标直接拖拽字幕/水印）");
+			}
+			PushStateToWebPreview();
 		}
 
 		private void StopPipeline()

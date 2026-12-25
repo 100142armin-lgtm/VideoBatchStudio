@@ -149,6 +149,15 @@ public sealed class ComponentManager
 				await RunAsync(UnderRoot("edge_runtime/python/python.exe"), "-c \"import edge_tts, aiohttp; print(edge_tts.__version__)\"", Root, null, ct, 30).ConfigureAwait(false);
 				return File.Exists(UnderRoot("ScriptBatch/edge_tts_worker.py")) ? "已就绪" : "缺少配音脚本";
 			}
+			if (spec.Id == "cloud-canvas")
+			{
+				string entry = UnderRoot("tools/cloud_render/node_modules/@napi-rs/canvas/index.js");
+				string node = UnderRoot("tools/node/node.exe");
+				if (!File.Exists(entry)) return "未安装";
+				if (!File.Exists(node)) return "缺少 Node.js 组件";
+				await RunAsync(node, "-e \"const c = require('./tools/cloud_render/node_modules/@napi-rs/canvas'); if (typeof c.createCanvas !== 'function') process.exit(1);\"", Root, null, ct, 30).ConfigureAwait(false);
+				return File.Exists(UnderRoot("ScriptBatch/cloud_render/cloud_sub_render.mjs")) ? "已就绪" : "缺少云端渲染脚本";
+			}
 			string binary = spec.Id == "ffmpeg" ? "ffmpeg.exe" : spec.Id == "ytdlp" ? "yt-dlp.exe" :
 				spec.Id == "node" ? "tools/node/node.exe" : spec.Target + "/whisper-cli.exe";
 			if (!File.Exists(UnderRoot(binary))) return "未安装";
@@ -171,7 +180,7 @@ public sealed class ComponentManager
 		using (var handler = new HttpClientHandler { AllowAutoRedirect = false })
 		using (var http = new HttpClient(handler) { Timeout = TimeSpan.FromHours(2) })
 		{
-			http.DefaultRequestHeaders.UserAgent.ParseAdd("VideoBatchStudio/10.0.4");
+			http.DefaultRequestHeaders.UserAgent.ParseAdd("VideoBatchStudio/10.1.0");
 			for (int attempt = 0; attempt < 3; attempt++)
 			{
 				try
@@ -259,6 +268,7 @@ public sealed class ComponentManager
 			await ChatterboxEngine.InstallAsync(log, ct).ConfigureAwait(false); return;
 		}
 		if (spec.Kind == "edge") { await InstallEdgeAsync(log, ct).ConfigureAwait(false); return; }
+		if (spec.Kind == "cloud-canvas") { await InstallCloudCanvasAsync(log, ct).ConfigureAwait(false); return; }
 		string downloaded = await DownloadAsync(spec.Url, spec.Sha256, log, ct).ConfigureAwait(false);
 		string destination = UnderRoot(spec.Target); Directory.CreateDirectory(spec.Kind == "file" ? Path.GetDirectoryName(destination) : destination);
 		if (spec.Kind == "file") { File.Copy(downloaded, destination, true); return; }
@@ -304,5 +314,126 @@ public sealed class ComponentManager
 			+ Quote(UnderRoot("Setup/edge-requirements.lock")), Root, log, ct, 1800).ConfigureAwait(false);
 		await RunAsync(python, "-c \"import edge_tts, aiohttp; print(edge_tts.__version__)\"", Root, log, ct, 30).ConfigureAwait(false);
 		File.WriteAllText(ready, "{\"schema\":1,\"engine\":\"edge-tts\"}", Encoding.UTF8);
+	}
+
+	private async Task InstallCloudCanvasAsync(Action<string> log, CancellationToken ct)
+	{
+		string canvasTgz = await DownloadAsync(
+			"https://registry.npmjs.org/@napi-rs/canvas/-/canvas-1.2.1.tgz",
+			"690a7d406086b2328c2c52d4b22209dffbfc9148e567e1be90977269cbb7231f",
+			log, ct).ConfigureAwait(false);
+		string winTgz = await DownloadAsync(
+			"https://registry.npmjs.org/@napi-rs/canvas-win32-x64-msvc/-/canvas-win32-x64-msvc-1.2.1.tgz",
+			"3e01a0ab4d330b8d934397f3704f5e50f8570b2aa6bef93c0826cf0af1cb12ab",
+			log, ct).ConfigureAwait(false);
+
+		string runtimeRoot = UnderRoot("tools/cloud_render");
+		string canvasDir = Path.Combine(runtimeRoot, "node_modules", "@napi-rs", "canvas");
+		string winDir = Path.Combine(runtimeRoot, "node_modules", "@napi-rs", "canvas-win32-x64-msvc");
+		ExtractTarGzSafe(canvasTgz, canvasDir, stripComponents: 1);
+		ExtractTarGzSafe(winTgz, winDir, stripComponents: 1);
+		File.WriteAllText(Path.Combine(runtimeRoot, "package.json"), "{\"private\":true}\n", new UTF8Encoding(false));
+
+		string node = UnderRoot("tools/node/node.exe");
+		if (File.Exists(node))
+		{
+			await RunAsync(node, "-e \"const c = require('./tools/cloud_render/node_modules/@napi-rs/canvas'); const cv = c.createCanvas(64, 64); console.log('SKIA_VERIFIED', cv.width);\"", Root, log, ct, 30).ConfigureAwait(false);
+		}
+	}
+
+	private static void ExtractTarGzSafe(string tgzPath, string destination, int stripComponents)
+	{
+		string root = Path.GetFullPath(destination).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+		Directory.CreateDirectory(root);
+		using var fs = File.OpenRead(tgzPath);
+		using var gz = new GZipStream(fs, CompressionMode.Decompress);
+		byte[] header = new byte[512];
+		while (ReadExact(gz, header, 512) == 512)
+		{
+			bool allZero = true;
+			for (int i = 0; i < 512; i++) { if (header[i] != 0) { allZero = false; break; } }
+			if (allZero) break;
+
+			string name = ReadTarString(header, 0, 100);
+			string prefix = ReadTarString(header, 345, 155);
+			if (!string.IsNullOrEmpty(prefix)) name = prefix + "/" + name;
+			byte typeFlag = header[156];
+			string sizeOctal = ReadTarString(header, 124, 12).Trim();
+			long size = string.IsNullOrEmpty(sizeOctal) ? 0 : Convert.ToInt64(sizeOctal, 8);
+			long padded = ((size + 511) / 512) * 512;
+
+			if (typeFlag == (byte)'1' || typeFlag == (byte)'2')
+				throw new InvalidDataException("拒绝压缩包中的符号链接条目：" + name);
+
+			string rel = name.Replace('\\', '/').TrimStart('/');
+			if (stripComponents > 0)
+			{
+				var parts = rel.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+				rel = parts.Length > stripComponents ? string.Join("/", parts.Skip(stripComponents)) : string.Empty;
+			}
+
+			bool isFile = typeFlag == 0 || typeFlag == (byte)'0';
+			if (isFile && !string.IsNullOrEmpty(rel))
+			{
+				string target = Path.GetFullPath(Path.Combine(root, rel));
+				if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+					throw new InvalidDataException("拒绝压缩包中的越界路径：" + name);
+				Directory.CreateDirectory(Path.GetDirectoryName(target));
+				using (var outStream = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
+				{
+					CopyExact(gz, outStream, size);
+				}
+				if (padded > size) SkipExact(gz, padded - size);
+			}
+			else
+			{
+				if (padded > 0) SkipExact(gz, padded);
+			}
+		}
+	}
+
+	private static string ReadTarString(byte[] buf, int offset, int count)
+	{
+		int len = 0;
+		while (len < count && buf[offset + len] != 0) len++;
+		return Encoding.UTF8.GetString(buf, offset, len).Trim();
+	}
+
+	private static int ReadExact(Stream s, byte[] buf, int count)
+	{
+		int total = 0;
+		while (total < count)
+		{
+			int r = s.Read(buf, total, count - total);
+			if (r <= 0) break;
+			total += r;
+		}
+		return total;
+	}
+
+	private static void CopyExact(Stream src, Stream dst, long count)
+	{
+		byte[] buf = new byte[65536];
+		long rem = count;
+		while (rem > 0)
+		{
+			int toRead = (int)Math.Min(buf.Length, rem);
+			int r = src.Read(buf, 0, toRead);
+			if (r <= 0) throw new EndOfStreamException("TAR 归档内容不完整。");
+			dst.Write(buf, 0, r);
+			rem -= r;
+		}
+	}
+
+	private static void SkipExact(Stream src, long count)
+	{
+		byte[] buf = new byte[4096];
+		long rem = count;
+		while (rem > 0)
+		{
+			int r = src.Read(buf, 0, (int)Math.Min(buf.Length, rem));
+			if (r <= 0) break;
+			rem -= r;
+		}
 	}
 }

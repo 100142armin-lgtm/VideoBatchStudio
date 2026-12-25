@@ -9,8 +9,12 @@ class PreviewStage {
         this.shell = document.getElementById('phone-shell');
         this.videoCanvas = document.getElementById('video-canvas');
         this.vctx = this.videoCanvas.getContext('2d');
+        this.stickerLayer = document.getElementById('sticker-layer');
         this.overlayCanvas = document.getElementById('overlay-canvas');
         this.octx = this.overlayCanvas.getContext('2d');
+        this.stickerNodes = new Map(); // id -> { img, url, aspect }
+        this.stickerHitBoxes = [];
+        this.activeDragSticker = null;
 
         // 逻辑分辨率基准：1080 x 1920
         this.logicalW = 1080;
@@ -57,12 +61,14 @@ class PreviewStage {
         this.dragTarget = null; // 'subtitle' | 'watermark' | null
         this.dragStartPos = { x: 0, y: 0 };
         this.initialOffsets = { x: 0, y: 0 };
+        this.isLocked = false;
 
         this.bgImage = null;
         this.bgVideo = null;
         this.cachedBgVideoUrl = '';
         this.isMuted = false;
         this.wmImage = null;
+        this.cloudBridge = window.CloudPreviewBridge ? new window.CloudPreviewBridge(this) : null;
 
         this.initDOM();
         this.bindEvents();
@@ -119,6 +125,14 @@ class PreviewStage {
     applyHostSettings(settings) {
         if (!settings) return;
         Object.assign(this.state, settings);
+        if (Object.prototype.hasOwnProperty.call(settings, 'locked')) {
+            this.isLocked = Boolean(settings.locked);
+            if (this.isLocked && this.dragTarget) {
+                this.dragTarget = null;
+                this.overlayCanvas.style.cursor = 'default';
+                this.shell.classList.remove('highlight-active');
+            }
+        }
 
         if (Number(this.state.subtitleDisplayMode) === 3 && !this._autoStartedHighlight) {
             this._autoStartedHighlight = true;
@@ -162,12 +176,30 @@ class PreviewStage {
             }
         }
 
+        if (settings.canvasWidth > 0 && settings.canvasHeight > 0 &&
+            (settings.canvasWidth !== this.logicalW || settings.canvasHeight !== this.logicalH)) {
+            this.logicalW = Number(settings.canvasWidth);
+            this.logicalH = Number(settings.canvasHeight);
+            this.resize();
+        }
+
         // 背景图与水印图载入
-        if (settings.bgThumbnailDataUrl && settings.bgThumbnailDataUrl !== this.cachedBgUrl) {
-            this.cachedBgUrl = settings.bgThumbnailDataUrl;
-            this.bgImage = new Image();
-            this.bgImage.onload = () => this.requestRender();
-            this.bgImage.src = settings.bgThumbnailDataUrl;
+        if (Object.prototype.hasOwnProperty.call(settings, 'bgThumbnailDataUrl')) {
+            const bgUrl = settings.bgThumbnailDataUrl || '';
+            if (!bgUrl) {
+                this.cachedBgUrl = '';
+                this.bgImage = null;
+            } else if (bgUrl !== this.cachedBgUrl) {
+                this.cachedBgUrl = bgUrl;
+                const img = new Image();
+                img.onload = () => {
+                    if (this.cachedBgUrl === bgUrl) {
+                        this.bgImage = img;
+                        this.requestRender();
+                    }
+                };
+                img.src = bgUrl;
+            }
         }
 
         const wmSrc = settings.watermarkImageDataUrl || settings.watermarkImagePath;
@@ -176,6 +208,10 @@ class PreviewStage {
             this.wmImage = new Image();
             this.wmImage.onload = () => this.requestRender();
             this.wmImage.src = wmSrc;
+        }
+
+        if (this.cloudBridge && Object.prototype.hasOwnProperty.call(settings, 'cloudPreview')) {
+            this.cloudBridge.applyPayload(settings.cloudPreview, this.state.subtitleText);
         }
 
         this.requestRender();
@@ -277,8 +313,22 @@ class PreviewStage {
             for (let y = 0; y < h; y += 30) { vctx.beginPath(); vctx.moveTo(0, y); vctx.lineTo(w, y); vctx.stroke(); }
         }
 
-        // 2. 绘制字幕层 (调用 VideoKit 预设与动画引擎)
-        this.renderSubtitles(vctx, w, h, scale);
+        // 1.5 绘制云端透明特效层（粒子特效 / 动态边框 / 动画元素）
+        if (this.cloudBridge && this.cloudBridge.hasAnyFx()) {
+            this.cloudBridge.renderFxLayer(vctx, w, h);
+        }
+
+        // 2. 绘制字幕层 (优先云端无损 Skia/vk-kernel 字幕 -> 否则使用本机内置字幕库)
+        let renderedCloudSub = false;
+        if (this.cloudBridge && this.cloudBridge.hasCloudSubtitle()) {
+            renderedCloudSub = this.cloudBridge.renderSubtitleLayer(vctx, w, h, this.currentTimeMs);
+        }
+        if (!renderedCloudSub) {
+            this.renderSubtitles(vctx, w, h, scale);
+        }
+
+        // 2.5 渲染 GIF 动图贴纸层（真实 DOM <img> 播放完整动画 + 画布选中框/旋转柄/飞行路径）
+        this.renderGifStickers(octx, w, h);
 
         // 3. 绘制水印层 (支持多行自动折行与拖拽虚线框)
         this.renderWatermark(vctx, octx, w, h, scale);
@@ -318,6 +368,29 @@ class PreviewStage {
             } else {
                 octx.fillRect(barX, barY, barW, barH);
             }
+            octx.restore();
+        }
+
+        // 5. 合成锁定提示徽章（仅在合成进行中显示，避免误拖拽）
+        if (this.isLocked) {
+            octx.save();
+            const badgeText = '🔒 合成中 · 参数已锁定';
+            octx.font = 'bold 12px "Microsoft YaHei UI", sans-serif';
+            const tw = octx.measureText(badgeText).width;
+            const bw = tw + 22;
+            const bh = 26;
+            const bx = (w - bw) / 2;
+            const by = (h > w ? 28 : 12);
+            octx.fillStyle = 'rgba(180, 83, 9, 0.88)';
+            octx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
+            octx.lineWidth = 1;
+            this.drawRoundedRect(octx, bx, by, bw, bh, 13);
+            octx.fill();
+            octx.stroke();
+            octx.fillStyle = '#FEF3C7';
+            octx.textAlign = 'center';
+            octx.textBaseline = 'middle';
+            octx.fillText(badgeText, w / 2, by + bh / 2 + 0.5);
             octx.restore();
         }
     }
@@ -1007,11 +1080,36 @@ class PreviewStage {
             });
         }
 
-        // 鼠标直接在手机屏幕上拖拽水印坐标或字幕坐标
+        // 鼠标直接在手机屏幕上拖拽 GIF贴纸 / 水印 / 字幕坐标
         this.overlayCanvas.addEventListener('mousedown', (e) => {
+            if (this.isLocked) return;
             const rect = this.overlayCanvas.getBoundingClientRect();
             const mx = e.clientX - rect.left;
             const my = e.clientY - rect.top;
+
+            // 1. 优先检测 GIF 贴纸（终点柄 -> 旋转柄 -> 贴纸本体）
+            const hit = this.hitTestStickers(mx, my);
+            if (hit) {
+                this.dragTarget = hit.mode; // 'sticker_move' | 'sticker_rotate' | 'sticker_end'
+                this.activeDragSticker = hit.sticker;
+                this.dragStartPos = { x: mx, y: my };
+                this.initialOffsets = {
+                    x: Number(hit.sticker.xPercent) || 50,
+                    y: Number(hit.sticker.yPercent) || 50,
+                    endX: Number(hit.sticker.endXPercent) || 50,
+                    endY: Number(hit.sticker.endYPercent) || 20,
+                    rot: Number(hit.sticker.rotationAngle) || 0
+                };
+                // 选中当前贴纸
+                const list = Array.isArray(this.state.gifStickers) ? this.state.gifStickers : [];
+                for (const s of list) s.selected = (s.id === hit.sticker.id);
+                this.shell.classList.add('highlight-active');
+                this.requestRender();
+                if (window.notifyHost) {
+                    window.notifyHost('sticker_select', { id: hit.sticker.id });
+                }
+                return;
+            }
 
             if (this.watermarkBounds) {
                 const b = this.watermarkBounds;
@@ -1034,14 +1132,76 @@ class PreviewStage {
                     return;
                 }
             }
+
+            if (this.cloudBridge && this.cloudBridge.hasAnyFx()) {
+                const fxHit = this.cloudBridge.hitTestFx(mx, my);
+                if (fxHit) {
+                    this.dragTarget = 'cloud_fx';
+                    this.activeDragFxSlot = fxHit.slot;
+                    this.cloudBridge.draggingFxSlot = fxHit.slot;
+                    this.dragStartPos = { x: mx, y: my };
+                    this.initialOffsets = { x: fxHit.xPercent, y: fxHit.yPercent };
+                    this.shell.classList.add('highlight-active');
+                    this.requestRender();
+                    return;
+                }
+            }
         });
 
+        // Ctrl + 滚轮缩放选中 GIF 贴纸或悬停中的云端特效，Shift + 滚轮旋转选中 GIF 贴纸
+        this.overlayCanvas.addEventListener('wheel', (e) => {
+            if (this.isLocked) return;
+            if (e.ctrlKey && this.cloudBridge && this.cloudBridge.hasAnyFx()) {
+                const rect = this.overlayCanvas.getBoundingClientRect();
+                const fxHit = this.cloudBridge.hitTestFx(e.clientX - rect.left, e.clientY - rect.top);
+                if (fxHit) {
+                    e.preventDefault();
+                    const delta = e.deltaY < 0 ? 4 : -4;
+                    const minS = fxHit.slot === 'particle' ? 40 : 10;
+                    const maxS = fxHit.slot === 'particle' ? 140 : 100;
+                    const nextScale = Math.max(minS, Math.min(maxS, Math.round((Number(fxHit.scalePct) || 30) + delta)));
+                    this.cloudBridge.onFxScaled(fxHit.slot, nextScale);
+                    this.requestRender();
+                    if (window.notifyHost) window.notifyHost('cloud_fx_scale', { slot: fxHit.slot, scalePct: nextScale });
+                    return;
+                }
+            }
+            const list = Array.isArray(this.state.gifStickers) ? this.state.gifStickers : [];
+            const sel = list.find(s => s && s.selected && s.enabled);
+            if (!sel) return;
+            if (e.ctrlKey) {
+                e.preventDefault();
+                const delta = e.deltaY < 0 ? 2 : -2;
+                sel.scalePercent = Math.max(5, Math.min(90, Math.round((Number(sel.scalePercent) || 25) + delta)));
+                this.requestRender();
+                if (window.notifyHost) window.notifyHost('sticker_scale', { id: sel.id, scalePercent: sel.scalePercent });
+            } else if (e.shiftKey) {
+                e.preventDefault();
+                const delta = e.deltaY < 0 ? 5 : -5;
+                let deg = Math.round((Number(sel.rotationAngle) || 0) + delta);
+                while (deg > 180) deg -= 360;
+                while (deg < -180) deg += 360;
+                sel.rotationAngle = deg;
+                this.requestRender();
+                if (window.notifyHost) window.notifyHost('sticker_rotate', { id: sel.id, rotationAngle: deg });
+            }
+        }, { passive: false });
+
         window.addEventListener('mousemove', (e) => {
+            if (this.isLocked) {
+                this.overlayCanvas.style.cursor = 'default';
+                return;
+            }
             if (!this.dragTarget) {
                 // 鼠标悬停变手型
                 const rect = this.overlayCanvas.getBoundingClientRect();
                 const mx = e.clientX - rect.left;
                 const my = e.clientY - rect.top;
+                const stkHit = this.hitTestStickers(mx, my);
+                if (stkHit) {
+                    this.overlayCanvas.style.cursor = stkHit.mode === 'sticker_rotate' ? 'crosshair' : 'grab';
+                    return;
+                }
                 let isHover = false;
                 if (this.watermarkBounds) {
                     const b = this.watermarkBounds;
@@ -1051,14 +1211,72 @@ class PreviewStage {
                     const b = this.subtitleBounds;
                     if (mx >= b.x - 6 && mx <= b.x + b.w + 6 && my >= b.y - 6 && my <= b.y + b.h + 6) isHover = true;
                 }
+                if (this.cloudBridge) {
+                    const fxHit = !isHover && this.cloudBridge.hasAnyFx() ? this.cloudBridge.hitTestFx(mx, my) : null;
+                    const nextHoverSlot = fxHit ? fxHit.slot : null;
+                    if (nextHoverSlot !== this.cloudBridge.hoveredFxSlot) {
+                        this.cloudBridge.hoveredFxSlot = nextHoverSlot;
+                        this.requestRender();
+                    }
+                    if (fxHit) isHover = true;
+                }
                 this.overlayCanvas.style.cursor = isHover ? 'grab' : 'default';
                 return;
             }
 
-            this.overlayCanvas.style.cursor = 'grabbing';
+            this.overlayCanvas.style.cursor = this.dragTarget === 'sticker_rotate' ? 'crosshair' : 'grabbing';
             const rect = this.overlayCanvas.getBoundingClientRect();
             const mx = e.clientX - rect.left;
             const my = e.clientY - rect.top;
+
+            if (this.dragTarget === 'cloud_fx' && this.cloudBridge && this.activeDragFxSlot) {
+                const dPctX = ((mx - this.dragStartPos.x) / Math.max(1, this.renderWidth)) * 100;
+                const dPctY = ((my - this.dragStartPos.y) / Math.max(1, this.renderHeight)) * 100;
+                const newX = Math.max(0, Math.min(100, Math.round(this.initialOffsets.x + dPctX)));
+                const newY = Math.max(0, Math.min(100, Math.round(this.initialOffsets.y + dPctY)));
+                this.cloudBridge.onFxDragged(this.activeDragFxSlot, newX, newY);
+                this.requestRender();
+                if (window.notifyHost) {
+                    window.notifyHost('cloud_fx_drag', { slot: this.activeDragFxSlot, xPercent: newX, yPercent: newY });
+                }
+                return;
+            }
+
+            if (this.dragTarget === 'sticker_move' && this.activeDragSticker) {
+                const newX = Math.max(-30, Math.min(130, Math.round((mx / Math.max(1, this.renderWidth)) * 100)));
+                const newY = Math.max(-30, Math.min(130, Math.round((my / Math.max(1, this.renderHeight)) * 100)));
+                this.activeDragSticker.xPercent = newX;
+                this.activeDragSticker.yPercent = newY;
+                this.requestRender();
+                if (window.notifyHost) {
+                    window.notifyHost('sticker_drag', { id: this.activeDragSticker.id, xPercent: newX, yPercent: newY });
+                }
+                return;
+            }
+            if (this.dragTarget === 'sticker_end' && this.activeDragSticker) {
+                const endX = Math.max(-30, Math.min(130, Math.round((mx / Math.max(1, this.renderWidth)) * 100)));
+                const endY = Math.max(-30, Math.min(130, Math.round((my / Math.max(1, this.renderHeight)) * 100)));
+                this.activeDragSticker.endXPercent = endX;
+                this.activeDragSticker.endYPercent = endY;
+                this.requestRender();
+                if (window.notifyHost) {
+                    window.notifyHost('sticker_motion_end', { id: this.activeDragSticker.id, endXPercent: endX, endYPercent: endY });
+                }
+                return;
+            }
+            if (this.dragTarget === 'sticker_rotate' && this.activeDragSticker) {
+                const cx = this.renderWidth * ((Number(this.activeDragSticker.xPercent) || 50) / 100);
+                const cy = this.renderHeight * ((Number(this.activeDragSticker.yPercent) || 50) / 100);
+                let deg = Math.round((Math.atan2(my - cy, mx - cx) * 180 / Math.PI) + 90);
+                while (deg > 180) deg -= 360;
+                while (deg < -180) deg += 360;
+                this.activeDragSticker.rotationAngle = deg;
+                this.requestRender();
+                if (window.notifyHost) {
+                    window.notifyHost('sticker_rotate', { id: this.activeDragSticker.id, rotationAngle: deg });
+                }
+                return;
+            }
 
             const dx = (mx - this.dragStartPos.x) / this.scale;
             const dy = (my - this.dragStartPos.y) / this.scale;
@@ -1087,6 +1305,9 @@ class PreviewStage {
 
                 this.state.subtitleOffsetX = newOffsetX;
                 this.state.subtitleVerticalPercent = newPercent;
+                if (this.cloudBridge && this.cloudBridge.hasCloudSubtitle()) {
+                    this.cloudBridge.onSubtitleDragged(newOffsetX, newPercent);
+                }
                 this.requestRender();
 
                 if (window.notifyHost) {
@@ -1098,9 +1319,191 @@ class PreviewStage {
         window.addEventListener('mouseup', () => {
             if (this.dragTarget) {
                 this.dragTarget = null;
+                this.activeDragSticker = null;
+                this.activeDragFxSlot = null;
+                if (this.cloudBridge) this.cloudBridge.draggingFxSlot = null;
                 this.overlayCanvas.style.cursor = 'default';
                 this.shell.classList.remove('highlight-active');
+                this.requestRender();
             }
         });
+    }
+
+    evaluateStickerPos(stk) {
+        let x = Number(stk.xPercent);
+        let y = Number(stk.yPercent);
+        if (!Number.isFinite(x)) x = 50;
+        if (!Number.isFinite(y)) y = 50;
+        const style = Number(stk.motionStyle) || 0;
+        if (style !== 0 && this.isPlaying) {
+            const startSec = Number(stk.startTimeSec) || 0;
+            const dur = Math.max(0.1, Number(stk.motionDurationSec) || 3.0);
+            const tSec = (this.currentTimeMs || 0) / 1000;
+            const progress = Math.max(0, Math.min(1, (tSec - startSec) / dur));
+            const eased = progress * progress * (3 - 2 * progress);
+            const ex = Number.isFinite(Number(stk.endXPercent)) ? Number(stk.endXPercent) : x;
+            const ey = Number.isFinite(Number(stk.endYPercent)) ? Number(stk.endYPercent) : y;
+            x += (ex - x) * eased;
+            y += (ey - y) * eased;
+        }
+        return { x, y };
+    }
+
+    renderGifStickers(octx, w, h) {
+        this.stickerHitBoxes = [];
+        const list = Array.isArray(this.state.gifStickers) ? this.state.gifStickers : [];
+        const activeIds = new Set();
+
+        for (const stk of list) {
+            if (!stk || !stk.enabled || !stk.url) continue;
+            const id = String(stk.id || stk.url);
+            activeIds.add(id);
+
+            let entry = this.stickerNodes.get(id);
+            if (!entry) {
+                const img = document.createElement('img');
+                img.className = 'gif-sticker-node';
+                img.alt = stk.name || 'GIF';
+                entry = { img, url: '', aspect: 1.0 };
+                img.onload = () => {
+                    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                        entry.aspect = img.naturalHeight / img.naturalWidth;
+                        this.requestRender();
+                    }
+                };
+                if (this.stickerLayer) this.stickerLayer.appendChild(img);
+                this.stickerNodes.set(id, entry);
+            }
+            if (entry.url !== stk.url) {
+                entry.url = stk.url;
+                entry.img.src = stk.url;
+            }
+
+            const pos = this.evaluateStickerPos(stk);
+            const cx = w * (pos.x / 100);
+            const cy = h * (pos.y / 100);
+            const scalePct = Math.max(5, Math.min(90, Number(stk.scalePercent) || 25));
+            const targetW = w * (scalePct / 100);
+            const targetH = targetW * (entry.aspect || 1.0);
+            const rot = Number(stk.rotationAngle) || 0;
+            const op = Math.max(0.1, Math.min(1.0, (Number(stk.opacityPercent) || 100) / 100));
+
+            entry.img.style.display = 'block';
+            entry.img.style.left = `${cx}px`;
+            entry.img.style.top = `${cy}px`;
+            entry.img.style.width = `${targetW}px`;
+            entry.img.style.height = 'auto';
+            entry.img.style.opacity = String(op);
+            entry.img.style.transform = `translate(-50%, -50%) rotate(${rot}deg)`;
+
+            this.stickerHitBoxes.push({
+                sticker: stk,
+                cx, cy, w: targetW, h: targetH, rot
+            });
+
+            // 选中态绘制虚线框 + 旋转柄 + 飞行路径终点柄
+            if (stk.selected) {
+                octx.save();
+                // 飞行路径箭头与终点控制点（静态编辑时）
+                if ((Number(stk.motionStyle) || 0) !== 0 && !this.isPlaying) {
+                    const ex = w * ((Number(stk.endXPercent) || 50) / 100);
+                    const ey = h * ((Number(stk.endYPercent) || 20) / 100);
+                    octx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
+                    octx.lineWidth = 2;
+                    octx.setLineDash([5, 4]);
+                    octx.beginPath();
+                    octx.moveTo(cx, cy);
+                    octx.lineTo(ex, ey);
+                    octx.stroke();
+                    octx.setLineDash([]);
+
+                    octx.fillStyle = '#F59E0B';
+                    octx.strokeStyle = '#FFFFFF';
+                    octx.lineWidth = 1.5;
+                    octx.beginPath();
+                    octx.arc(ex, ey, 7, 0, Math.PI * 2);
+                    octx.fill();
+                    octx.stroke();
+                    octx.fillStyle = '#FEF3C7';
+                    octx.font = 'bold 10px monospace';
+                    octx.fillText(`终点(${Math.round(stk.endXPercent)}%,${Math.round(stk.endYPercent)}%)`, ex + 10, ey + 3);
+                }
+
+                octx.translate(cx, cy);
+                octx.rotate(rot * Math.PI / 180);
+                octx.strokeStyle = '#22D3EE';
+                octx.lineWidth = 1.6;
+                octx.setLineDash([4, 4]);
+                octx.strokeRect(-targetW / 2 - 2, -targetH / 2 - 2, targetW + 4, targetH + 4);
+                octx.setLineDash([]);
+
+                // 顶部旋转控制柄
+                octx.strokeStyle = '#22D3EE';
+                octx.beginPath();
+                octx.moveTo(0, -targetH / 2 - 2);
+                octx.lineTo(0, -targetH / 2 - 18);
+                octx.stroke();
+                octx.fillStyle = '#06B6D4';
+                octx.strokeStyle = '#FFFFFF';
+                octx.lineWidth = 1.5;
+                octx.beginPath();
+                octx.arc(0, -targetH / 2 - 18, 6, 0, Math.PI * 2);
+                octx.fill();
+                octx.stroke();
+
+                octx.fillStyle = '#22D3EE';
+                octx.font = 'bold 10px monospace';
+                octx.fillText(`[GIF ${Math.round(pos.x)}%,${Math.round(pos.y)}% ${Math.round(scalePct)}% ${Math.round(rot)}°]`, -targetW / 2, -targetH / 2 - 28);
+                octx.restore();
+            }
+        }
+
+        // 移除已删除或已停用的 DOM 贴纸节点
+        for (const [id, entry] of this.stickerNodes.entries()) {
+            if (!activeIds.has(id)) {
+                if (entry.img && entry.img.parentNode) entry.img.parentNode.removeChild(entry.img);
+                this.stickerNodes.delete(id);
+            }
+        }
+    }
+
+    hitTestStickers(mx, my) {
+        // 1. 优先检测选中贴纸的终点柄与旋转柄
+        for (let i = this.stickerHitBoxes.length - 1; i >= 0; i--) {
+            const hb = this.stickerHitBoxes[i];
+            const stk = hb.sticker;
+            if (!stk.selected) continue;
+
+            if ((Number(stk.motionStyle) || 0) !== 0 && !this.isPlaying) {
+                const ex = this.renderWidth * ((Number(stk.endXPercent) || 50) / 100);
+                const ey = this.renderHeight * ((Number(stk.endYPercent) || 20) / 100);
+                if (Math.hypot(mx - ex, my - ey) <= 13) {
+                    return { mode: 'sticker_end', sticker: stk };
+                }
+            }
+
+            const dx = mx - hb.cx;
+            const dy = my - hb.cy;
+            const rad = -hb.rot * Math.PI / 180;
+            const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+            const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+            if (Math.abs(lx) <= 12 && ly >= -hb.h / 2 - 28 && ly <= -hb.h / 2 - 6) {
+                return { mode: 'sticker_rotate', sticker: stk };
+            }
+        }
+
+        // 2. 反向检测贴纸本体
+        for (let i = this.stickerHitBoxes.length - 1; i >= 0; i--) {
+            const hb = this.stickerHitBoxes[i];
+            const dx = mx - hb.cx;
+            const dy = my - hb.cy;
+            const rad = -hb.rot * Math.PI / 180;
+            const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+            const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+            if (Math.abs(lx) <= hb.w / 2 + 6 && Math.abs(ly) <= hb.h / 2 + 6) {
+                return { mode: 'sticker_move', sticker: hb.sticker };
+            }
+        }
+        return null;
     }
 }

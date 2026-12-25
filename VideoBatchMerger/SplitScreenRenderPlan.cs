@@ -20,6 +20,8 @@ internal sealed class SplitScreenRenderPlan
 
 	public int BorderWidth;
 
+	public int FeatherWidthPx;
+
 	public Color BorderColor;
 
 	public string PipShape;

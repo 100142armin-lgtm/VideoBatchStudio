@@ -20,16 +20,16 @@ internal sealed class TranscribePanel : UserControl
 	private bool _isProcessing;
 
 	// 赛博科技配色体系
-	private static readonly Color BgCanvas = Color.FromArgb(7, 11, 20);
-	private static readonly Color CardBg = Color.FromArgb(13, 20, 36);
-	private static readonly Color CardAltBg = Color.FromArgb(16, 26, 46);
-	private static readonly Color CardBorder = Color.FromArgb(28, 44, 76);
-	private static readonly Color InputBg = Color.FromArgb(9, 14, 24);
-	private static readonly Color TextPrimary = Color.FromArgb(241, 245, 249);
-	private static readonly Color TextMuted = Color.FromArgb(148, 163, 184);
-	private static readonly Color CyanNeon = Color.FromArgb(56, 189, 248);
-	private static readonly Color EmeraldNeon = Color.FromArgb(52, 211, 153);
-	private static readonly Color AmberNeon = Color.FromArgb(251, 191, 36);
+	private static Color BgCanvas => UiAppearanceManager.Palette.CanvasBg;
+	private static Color CardBg => UiAppearanceManager.Palette.CardBg;
+	private static Color CardAltBg => UiAppearanceManager.Palette.CardAltBg;
+	private static Color CardBorder => UiAppearanceManager.Palette.Border;
+	private static Color InputBg => UiAppearanceManager.Palette.InputBg;
+	private static Color TextPrimary => UiAppearanceManager.Palette.TextPrimary;
+	private static Color TextMuted => UiAppearanceManager.Palette.TextMuted;
+	private static Color CyanNeon => UiAppearanceManager.Palette.SemanticInfo;
+	private static Color EmeraldNeon => UiAppearanceManager.Palette.SemanticSuccess;
+	private static Color AmberNeon => UiAppearanceManager.Palette.SemanticWarning;
 
 	// HUD 状态指示
 	private Label _envBadgeTitle;

@@ -1,4 +1,4 @@
-# VideoBatchStudio V10.0.4
+# VideoBatchStudio V10.1.0
 
 [![Release](https://img.shields.io/github/v/release/100142armin-lgtm/VideoBatchStudio?label=Latest%20Release&color=2563eb)](https://github.com/100142armin-lgtm/VideoBatchStudio/releases/latest)
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20(x64)-0284c7.svg)
@@ -15,12 +15,13 @@
 软件提供**开箱即用**的完整 64 位便携包，无需配置 Python、FFmpeg 或系统环境变量，解压即可出片。
 
 ### 1. 下载与解压
-* 前往 **[GitHub Releases 最新版（v10.0.4）](https://github.com/100142armin-lgtm/VideoBatchStudio/releases/latest)** 下载 **`VideoBatchStudio_Portable.zip`**（约 500 MB）。
+* 前往 **[GitHub Releases 最新版（v10.1.0）](https://github.com/100142armin-lgtm/VideoBatchStudio/releases/latest)** 下载 **`VideoBatchStudio_Portable.zip`**（约 500 MB）。
 * **重要**：请将压缩包**完整解压**到本地独立目录（例如 `D:\VideoBatchStudio\` 或桌面文件夹），**切勿在压缩包内直接双击运行**。
 
 ### 2. 双击启动
 * 直接双击 **`VideoBatchStudio.exe`** 或 **`双击启动软件.bat`**（`Start_VideoBatchStudio.cmd`）。
-* 软件主窗口左上角标题为 **`VideoBatchStudio V10.0.4`**；若新电脑缺少微软运行环境（`.NET Framework 4.8` / `VC++` / `WebView2`），安装脚本会自动拉取经微软官方 Authenticode 数字签名校验的安装程序完成就绪。
+* 软件主窗口左上角标题为 **`VideoBatchStudio V10.1.0`**；若新电脑缺少微软运行环境（`.NET Framework 4.8` / `VC++` / `WebView2`），安装脚本会自动拉取经微软官方 Authenticode 数字签名校验的安装程序完成就绪。
+* **护眼与大字号一键切换**：界面右下角支持一键切换 **`🌙 深色高清 / ☀️ 清爽浅白 / 🌿 护眼豆沙绿`** 三套高对比主题与 **`Aa 标准 / Aa 大字(+15%) / Aa 超大(+30%)`** 三档字号（自动记忆，重启即恢复），并原生开启 Windows 高分屏高清锐化。
 
 ### 3. 开箱自带组件（解压即用）
 完整便携包已预装并经云端 CI 全量验证通过：
@@ -44,12 +45,12 @@
 | 📝 | **文案成片**<br>*(WorkspaceScriptBatch)* | • 文案一键批量生成竖屏短视频成品<br>• 内嵌 9:16 手机实机播放器，支持快进、音量调节与全屏预审<br>• 动态 GIF 贴纸自由定位、爆款滚动字幕、磨砂卡片与多音轨 BGM 混音 |
 | 🔊 | **文字转音**<br>*(WorkspaceTextToSpeech)* | • 批量文案高速配音工作台，支持表格导入与剪贴板粘贴<br>• 集成 Chatterbox 本地克隆、Edge-TTS 与 ElevenLabs 三引擎无缝切换<br>• 内置 5 重语音与字幕自检诊断报告，支持单条试听与快速重跑 |
 | 🎙️ | **智能字幕**<br>*(WorkspaceTranscribe)* | • 本地离线 Whisper 神经网络语音识别，支持在线链接直接提取音频转字幕<br>• 覆盖 `Base / Small / Turbo / Large-v3` 全尺寸模型与 NVIDIA CUDA 加速<br>• 自动输出精准 SRT 时间轴并支持多语种双语对照 |
-| 📥 | **视频下载**<br>*(WorkspaceDownload)* | • 支持 YouTube / TikTok / Facebook / Instagram / Google Drive 批量解析与 8 线程并发下载<br>• Google Drive 图片原格式无损保留；AV1 / Opus 编码自动极速转码兼容 H.264 + AAC MP4 |
+| 📥 | **视频下载**<br>*(WorkspaceDownload)* | • 支持 YouTube / TikTok / Facebook / Instagram / Google Drive 及 `muse.ai` / CDN 直链 MP4 批量解析与 8 线程并发下载<br>• Google Drive 图片原格式无损保留；AV1 / Opus 编码自动极速转码兼容 H.264 + AAC MP4 |
 | 📦 | **批量合并**<br>*(WorkspaceMerge)* | • 画面相似度聚类与多文件夹交叉轮巡，尾组防落单自动均衡<br>• 目标总时长严格控制，支持 12 种平滑转场与流拷贝无损合并 |
 | ✂️ | **视频拆分**<br>*(WorkspaceSplit)* | • 固定秒数切分或 2～100 等份均匀拆分<br>• 关键帧对齐容差与失败段自动高精度补做 |
 | 💧 | **水印处理**<br>*(WorkspaceWatermark)* | • 同时叠加 3 组立体花字水印与 3 组图片/轮播水印库<br>• 24 种入场、退场、扫光与停留特效，完整保留透明 PNG Alpha 通道 |
 | 🖼️ | **图片成片**<br>*(WorkspaceImageVideo)* | • 图集批量生成高清短视频，内置杂志三联、四/六/九宫格多屏排版<br>• 自带动态呼吸律动、智能校色美化与柔和转场 |
-| ▦ | **视频拼屏**<br>*(WorkspaceSplitScreen)* | • 双屏/四/六/九宫格分屏及单/双/三小窗画中画模板<br>• 首帧实时画布交互点选，独立配置边框样式与各路音量 |
+| ▦ | **视频拼屏**<br>*(WorkspaceSplitScreen)* | • **☁ 谷歌表格批量模式 + ≡ 本机手动模式双栖工作台**：支持 2～5 格拼屏、A-Z 列映射、全区域云盘/直链预下载、1～8 路并发上传进度条与失败一键重传<br>• **自由画中画 + 无暗带接缝羽化**：支持小窗 8 角拖拽缩放、圆角描边、安全区引导、0～80 px 平滑接缝羽化、独立文字/图片水印与工作台可拖拽分栏 |
 | 🎬 | **视频剪辑**<br>*(WorkspaceCutEdit)* | • 独立调整镜像翻转、倒放、横屏裁中转 9:16、0.1x～3.0x 变速变调与 0%～300% 音量增益<br>• 全局多音频混音通道与 CRF 17 高画质输出 |
 | 🚀 | **导出交付**<br>*(WorkspaceDeliver)* | • 灵活命名规则宏模板与重名防覆盖自动递增<br>• 智能检测无损流直接封装，提升批量交付吞吐率 |
 
@@ -82,6 +83,7 @@
 
 | 版本 | 发布日期 | 核心更新内容 |
 | :---: | :---: | :--- |
+| **V10.1.0** | 2026-12-25 | 重磅接入 1,614+ 款云端动态/滚动字幕与粒子/边框/动画元素库（支持一键同步最新内核）；「视频拼屏」上线谷歌表格批量工作台（2~5 格全预下载、自由画中画圆角描边、无暗带接缝羽化、1~8 路并发上传可视化与失败重传、本机模式同步补齐接缝羽化）；新增 `muse.ai` 等直链 MP4 原生高速下载；全面升级高分屏高清锐化与「深色高清 / 清爽浅白 / 护眼豆沙绿」3 主题 + 3 档大字号永久记忆 |
 | **V10.0.4** | 2026-12-05 | 全面统一品牌名称为 `VideoBatchStudio V10.0.4`；完成全链路安全加固（`yt-dlp` 补装强制 SHA256、更新器强制 64 位哈希门禁、ElevenLabs 密钥迁移至 `%AppData%`、Google OAuth 升级 PKCE `S256`、WebView2 禁用 `HostObjects`） |
 | **V10.0.3** | 2026-11-24 | 全量锁定 64 位编译目标，彻底解决团队成员安装/检测 WebView2 运行库报 `0x8007000B` 错误；打包脚本新增 64 位 `WebView2Loader.dll` 防回归门禁 |
 | **V10.0.2** | 2026-11-23 | FFmpeg 组件切换至永久官方发行版 `GyanD/codexffmpeg 9.1`，彻底解决旧版临时构建链接 404 问题 |

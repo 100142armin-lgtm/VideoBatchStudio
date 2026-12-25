@@ -51,6 +51,25 @@
             top: 0;
             left: 0;
             pointer-events: auto;
+            z-index: 3;
+        }
+        #sticker-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            overflow: hidden;
+            z-index: 2;
+        }
+        #sticker-layer img.gif-sticker-node {
+            position: absolute;
+            pointer-events: none;
+            user-select: none;
+            -webkit-user-drag: none;
+            transform-origin: center center;
+            will-change: left, top, width, transform, opacity;
         }
         /* 底部迷你动效控制栏 */
         #toolbar {
@@ -100,6 +119,7 @@
     <div id="stage-container">
         <div id="phone-shell">
             <canvas id="video-canvas"></canvas>
+            <div id="sticker-layer"></div>
             <canvas id="overlay-canvas"></canvas>
         </div>
     </div>
@@ -112,8 +132,9 @@
         <span id="fps-badge">60 FPS</span>
     </div>
 
-    <script src="presets.js"></script>
-    <script src="canvas-renderer.js"></script>
+    <script src="presets.js?v=10.1.1"></script>
+    <script src="cloud-preview.js?v=10.1.1"></script>
+    <script src="canvas-renderer.js?v=10.1.1"></script>
     <script>
         // 初始化舞台与双向通信
         const stage = new PreviewStage();

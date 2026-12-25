@@ -70,6 +70,7 @@ namespace VideoBatchMerger.ScriptBatch
 		private TrackBar _trkSubtitleX;
 		private Label _lblSubtitleX;
 		private Button _btnPresetLibrary;
+		private Label _lblCloudStyleSummary;
 
 		// 控件引用：视频水印 (文字水印 / 图片水印 与 XY 轴位置调节)
 		private CheckBox _chkWatermarkEnabled;
@@ -92,7 +93,8 @@ namespace VideoBatchMerger.ScriptBatch
 		private TrackBar _trkWatermarkY;
 		private Label _lblWatermarkY;
 
-		// 控件引用：GIF 动图贴纸
+		// 控件引用：GIF 动图贴纸 与 云端特效实时微调
+		private CloudStyle.CloudFxInspectorControl _cloudFxInspector;
 		private GifStickerItem _selectedSticker = null;
 		private ListBox _lstGifStickers;
 		private Panel _pnlStickerDetails;
@@ -129,7 +131,12 @@ namespace VideoBatchMerger.ScriptBatch
 		private readonly HashSet<string> _stickerPreviewFailed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 		// 控件引用：输出与控制台
+		private FlowLayoutPanel _leftTopBar;
+		private FlowLayoutPanel _rightSettingsFlow;
+		private Panel _pnlTopExec;
+		private Panel _pnlSettingsLockedBanner;
 		private TextBox _txtOutputDir;
+		private Button _btnBrowseOutput;
 		private Button _btnStartBatch;
 		private Button _btnStopBatch;
 		private ProgressBar _progressBar;
@@ -154,6 +161,15 @@ namespace VideoBatchMerger.ScriptBatch
 		private PreviewCanvasBox _previewCanvas;
 		private Image _cachedFootageThumbnail = null;
 		private string _cachedFootageThumbnailBase64 = null;
+		private string _cachedFootageThumbnailUrl = null;
+		private string _cachedFootageVideoPath = null;
+		private string _mappedFootageDir = null;
+		private readonly string _previewMediaCacheDir = Path.Combine(
+			Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+			"VideoBatchStudio",
+			"ScriptBatchPreviewCache"
+		);
+		private readonly Dictionary<string, string> _stagedStickerUrlMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		private int _thumbnailRequestId;
 		private Microsoft.Web.WebView2.WinForms.WebView2 _webViewPreview;
 		private bool _isWebViewReady = false;
@@ -377,6 +393,7 @@ namespace VideoBatchMerger.ScriptBatch
 				WrapContents = false,
 				Padding = new Padding(0, 0, 0, 6)
 			};
+			_leftTopBar = topBar;
 
 			var btnPaste = CreateButton("📋 粘贴剪贴板 (Ctrl+V)", AccentBlue, Color.White, 160);
 			btnPaste.Click += (_, _) => PasteClipboardData();
@@ -796,6 +813,7 @@ namespace VideoBatchMerger.ScriptBatch
 				WrapContents = false,
 				Width = 320
 			};
+			_rightSettingsFlow = flow;
 
 			// ========================================================
 			// 0. 置顶核心控制台: 批量交付流水线 (开始生产 / 停止 / 进度 / 输出目录)
@@ -808,6 +826,7 @@ namespace VideoBatchMerger.ScriptBatch
 				Padding = new Padding(8, 8, 8, 10),
 				Margin = new Padding(0, 0, 0, 10)
 			};
+			_pnlTopExec = pnlTopExec;
 
 			var topFlow = new FlowLayoutPanel
 			{
@@ -826,9 +845,9 @@ namespace VideoBatchMerger.ScriptBatch
 			_txtOutputDir.TextChanged += (_, _) => SaveSettings();
 			outRow.Controls.Add(_txtOutputDir);
 
-			var btnBrowseOut = CreateButton("浏览...", AccentBlue, Color.White, 70);
-			btnBrowseOut.Click += (_, _) => BrowseOutputFolder();
-			outRow.Controls.Add(btnBrowseOut);
+			_btnBrowseOutput = CreateButton("浏览...", AccentBlue, Color.White, 70);
+			_btnBrowseOutput.Click += (_, _) => BrowseOutputFolder();
+			outRow.Controls.Add(_btnBrowseOutput);
 			topFlow.Controls.Add(outRow);
 
 			_progressBar = new ProgressBar { Width = 300, Height = 12, Style = ProgressBarStyle.Continuous, Margin = new Padding(0, 8, 0, 4) };
@@ -870,6 +889,25 @@ namespace VideoBatchMerger.ScriptBatch
 			topFlow.SizeChanged += (_, _) => UpdateTopExecHeight();
 			UpdateTopExecHeight();
 			flow.Controls.Add(pnlTopExec);
+
+			_pnlSettingsLockedBanner = new Panel
+			{
+				Width = 310,
+				Height = 30,
+				BackColor = Color.FromArgb(120, 53, 15),
+				Padding = new Padding(8, 0, 8, 0),
+				Margin = new Padding(0, 0, 0, 8),
+				Visible = false
+			};
+			_pnlSettingsLockedBanner.Controls.Add(new Label
+			{
+				Text = "🔒 合成进行中，参数已锁定（停止或完成后解锁）",
+				Dock = DockStyle.Fill,
+				ForeColor = Color.FromArgb(254, 243, 199),
+				Font = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Bold),
+				TextAlign = ContentAlignment.MiddleLeft
+			});
+			flow.Controls.Add(_pnlSettingsLockedBanner);
 
 			// 1. 语音引擎与高保真音色 (默认展开)
 			var voiceFlow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Width = 310 };
@@ -1008,9 +1046,9 @@ namespace VideoBatchMerger.ScriptBatch
 
 			// 2. 字幕视觉模板与预设库 (默认展开)
 			var subFlow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Width = 310 };
-			var btnOpenPreset2 = CreateButton("🎨 浏览动态字幕预设库 (底框/卡拉OK/动效)", AccentOrange, Color.White, 300);
+			var btnOpenPreset2 = CreateButton("🎨 字幕预设库（本机 + 云端 1,614+款）", AccentOrange, Color.White, 300);
 			btnOpenPreset2.Height = 34;
-			btnOpenPreset2.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+			btnOpenPreset2.Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold);
 			btnOpenPreset2.Click += (_, _) =>
 			{
 				using var dlg = new SubtitlePresetDialog(_settings, () =>
@@ -1021,6 +1059,19 @@ namespace VideoBatchMerger.ScriptBatch
 				dlg.ShowDialog(this);
 			};
 			subFlow.Controls.Add(btnOpenPreset2);
+
+			_lblCloudStyleSummary = new Label
+			{
+				Text = "☁️ 云端：字幕:内置库",
+				AutoSize = false,
+				Width = 300,
+				Height = 20,
+				AutoEllipsis = true,
+				ForeColor = Color.FromArgb(148, 163, 184),
+				Font = new Font("Microsoft YaHei UI", 8.2f),
+				Margin = new Padding(2, 4, 0, 6)
+			};
+			subFlow.Controls.Add(_lblCloudStyleSummary);
 
 			_cboSubtitleStyle = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300, BackColor = InputBg, ForeColor = TextPrimary, FlatStyle = FlatStyle.Flat };
 			foreach (var p in SubtitlePresetCatalog.Presets)
@@ -1480,6 +1531,23 @@ namespace VideoBatchMerger.ScriptBatch
 
 			flow.Controls.Add(CreateCollapsibleCard("🏷️ 视频水印 (防搬运 / 署名)", wmFlow, false));
 
+			// 5.5 云端特效实时微调（紧邻 GIF 贴纸，选完云端特效直接在此边看 9:16 预览边拖滑杆调位置/大小/透明度）
+			_cloudFxInspector = new CloudStyle.CloudFxInspectorControl(
+				() => _settings,
+				() => { RefreshCloudStyleSummary(); UpdatePreview(); },
+				() => SaveSettings(),
+				() =>
+				{
+					using var dlg = new SubtitlePresetDialog(_settings, () =>
+					{
+						ApplyLoadedSettings();
+						UpdatePreview();
+					}, null, openCloudTab: true);
+					dlg.ShowDialog(this);
+				});
+			bool expandCloudFx = _settings?.CloudStyle != null && _settings.CloudStyle.HasAnyCloudEffect;
+			flow.Controls.Add(CreateCollapsibleCard("✨ 云端特效微调 (动画元素 · 粒子 · 边框 · 蒙版)", _cloudFxInspector, expandCloudFx));
+
 			// 6. GIF 动图贴纸 (默认折叠)
 			flow.Controls.Add(CreateCollapsibleCard("👾 GIF 动图贴纸 (支持多贴纸 · 旋转 · 缩放)", BuildGifStickerSection(), false));
 
@@ -1800,6 +1868,17 @@ namespace VideoBatchMerger.ScriptBatch
 			}
 		}
 
+		private void RefreshCloudStyleSummary()
+		{
+			if (_lblCloudStyleSummary == null) return;
+			var cfg = _settings?.CloudStyle ?? new CloudStyle.CloudStyleConfig();
+			_lblCloudStyleSummary.Text = "☁️ 云端：" + cfg.BuildSummaryText();
+			_lblCloudStyleSummary.ForeColor = cfg.HasAnyCloudEffect
+				? Color.FromArgb(52, 211, 153)
+				: Color.FromArgb(148, 163, 184);
+			_cloudFxInspector?.RefreshFromSettings();
+		}
+
 		private void ApplyLoadedSettings()
 		{
 			_isLoadingSettings = true;
@@ -1810,6 +1889,7 @@ namespace VideoBatchMerger.ScriptBatch
 
 				_txtProducerName.Text = string.IsNullOrWhiteSpace(_settings.ProducerName) ? "陆恒" : _settings.ProducerName;
 				_chkNamingRule.Checked = _settings.NamingRuleEnabled;
+				RefreshCloudStyleSummary();
 
 				_cboRate.SelectedIndex = _settings.SpeechRate switch
 				{
@@ -2018,21 +2098,58 @@ namespace VideoBatchMerger.ScriptBatch
 			_cachedFootageThumbnail?.Dispose();
 			_cachedFootageThumbnail = null;
 			_cachedFootageThumbnailBase64 = null;
+			_cachedFootageThumbnailUrl = null;
+			_cachedFootageVideoPath = null;
 			_footageFiles.Clear();
 			string path = _txtFootageFolder.Text.Trim();
-			if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
+			var videoExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mp4", ".mov", ".mkv", ".ts", ".webm", ".m4v", ".avi", ".flv" };
+			var imageExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp" };
+
+			if (!string.IsNullOrEmpty(path))
 			{
 				try
 				{
-					var exts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mp4", ".mov", ".mkv", ".ts", ".webm" };
-					var files = Directory.GetFiles(path, "*.*", SearchOption.AllDirectories)
-										 .Where(f => exts.Contains(Path.GetExtension(f)))
-										 .ToList();
-					_footageFiles.AddRange(files);
-					_lblFootageCount.Text = $"已扫描 {_footageFiles.Count} 个素材 (渲染时自动跳过损坏文件)";
-					_lblFootageCount.ForeColor = _footageFiles.Count > 0 ? AccentGreen : AccentYellow;
-					if (_footageFiles.Count > 0) ExtractThumbnailFromFootage(_footageFiles[0], requestId);
-					return;
+					if (File.Exists(path))
+					{
+						string ext = Path.GetExtension(path);
+						if (videoExts.Contains(ext) || imageExts.Contains(ext))
+						{
+							_footageFiles.Add(path);
+							_lblFootageCount.Text = "已选择 1 个单文件素材";
+							_lblFootageCount.ForeColor = AccentGreen;
+							ExtractThumbnailFromFootage(_footageFiles.ToList(), requestId);
+							return;
+						}
+					}
+					else if (Directory.Exists(path))
+					{
+						var files = Directory.GetFiles(path, "*.*", SearchOption.AllDirectories)
+											 .Where(f => videoExts.Contains(Path.GetExtension(f)) || imageExts.Contains(Path.GetExtension(f)))
+											 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+											 .ToList();
+						_footageFiles.AddRange(files);
+						_lblFootageCount.Text = $"已扫描 {_footageFiles.Count} 个素材 (渲染时自动跳过损坏文件)";
+						_lblFootageCount.ForeColor = _footageFiles.Count > 0 ? AccentGreen : AccentYellow;
+						if (_footageFiles.Count > 0)
+						{
+							// 优先跳过明显损坏或不足 16KB 的假视频文件（如网盘限流 HTML 页），确保预览背景立即可见
+							var previewCandidates = _footageFiles
+								.Where(f =>
+								{
+									try
+									{
+										if (imageExts.Contains(Path.GetExtension(f))) return new FileInfo(f).Length > 100;
+										return new FileInfo(f).Length >= 16 * 1024;
+									}
+									catch { return false; }
+								})
+								.Take(10)
+								.ToList();
+							if (previewCandidates.Count == 0) previewCandidates = _footageFiles.Take(10).ToList();
+							ExtractThumbnailFromFootage(previewCandidates, requestId);
+						}
+						return;
+					}
 				}
 				catch { }
 			}
@@ -2040,42 +2157,98 @@ namespace VideoBatchMerger.ScriptBatch
 			_lblFootageCount.ForeColor = TextMuted;
 		}
 
-		private async void ExtractThumbnailFromFootage(string firstVideo, int requestId)
+		private async void ExtractThumbnailFromFootage(List<string> candidates, int requestId)
 		{
 			try
 			{
-				byte[] thumbBytes = await Task.Run(() =>
+				var result = await Task.Run(() =>
 				{
-					string tempThumb = Path.Combine(Path.GetTempPath(), "script_preview_" + Guid.NewGuid().ToString("N") + ".jpg");
-					try
+					var imageExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp" };
+					string ffmpeg = ScriptBatchComposer.FindFfmpegExe();
+					foreach (string file in candidates)
 					{
-						var psi = new ProcessStartInfo
+						if (string.IsNullOrWhiteSpace(file) || !File.Exists(file)) continue;
+
+						// 若是静态图片素材，直接读取用于背景预览
+						if (imageExts.Contains(Path.GetExtension(file)))
 						{
-							FileName = ScriptBatchComposer.FindFfmpegExe(),
-							Arguments = $"-y -loglevel error -ss 00:00:01 -i {ScriptBatchComposer.QuoteArg(firstVideo)} -vframes 1 -q:v 2 {ScriptBatchComposer.QuoteArg(tempThumb)}",
-							CreateNoWindow = true,
-							UseShellExecute = false
-						};
-						using var process = Process.Start(psi);
-						if (process == null) return null;
-						if (!process.WaitForExit(3000))
-						{
-							try { process.Kill(); } catch { }
-							return null;
+							try
+							{
+								byte[] imgBytes = File.ReadAllBytes(file);
+								if (imgBytes.Length > 0) return Tuple.Create(imgBytes, file, false);
+							}
+							catch { }
+							continue;
 						}
-						return process.ExitCode == 0 && File.Exists(tempThumb) ? File.ReadAllBytes(tempThumb) : null;
+
+						// 视频素材：先尝试 1 秒处截帧，失败则退回 0 秒首帧（兼容短视频/HEVC/大体积 MOV）
+						foreach (string seekArg in new[] { "-ss 00:00:01", "-ss 00:00:00" })
+						{
+							string tempThumb = Path.Combine(Path.GetTempPath(), "script_preview_" + Guid.NewGuid().ToString("N") + ".jpg");
+							try
+							{
+								var psi = new ProcessStartInfo
+								{
+									FileName = ffmpeg,
+									Arguments = $"-y -loglevel error {seekArg} -i {ScriptBatchComposer.QuoteArg(file)} -vframes 1 -vf \"scale='min(720,iw)':-2\" -q:v 3 {ScriptBatchComposer.QuoteArg(tempThumb)}",
+									CreateNoWindow = true,
+									UseShellExecute = false
+								};
+								using var process = Process.Start(psi);
+								if (process == null) continue;
+								if (!process.WaitForExit(8000))
+								{
+									try { process.Kill(); } catch { }
+									continue;
+								}
+								if (process.ExitCode == 0 && File.Exists(tempThumb))
+								{
+									byte[] bytes = File.ReadAllBytes(tempThumb);
+									if (bytes.Length > 256) return Tuple.Create(bytes, file, true);
+								}
+							}
+							catch { }
+							finally { try { File.Delete(tempThumb); } catch { } }
+						}
 					}
-					catch { return null; }
-					finally { try { File.Delete(tempThumb); } catch { } }
+					return (Tuple<byte[], string, bool>)null;
 				});
-				if (thumbBytes == null || IsDisposed || requestId != _thumbnailRequestId) return;
+
+				if (result == null || IsDisposed || requestId != _thumbnailRequestId) return;
+				byte[] thumbBytes = result.Item1;
+				string matchedFile = result.Item2;
+				bool isVideo = result.Item3;
+
 				using (var stream = new MemoryStream(thumbBytes))
 				using (var img = Image.FromStream(stream))
 				{
+					_cachedFootageThumbnail?.Dispose();
 					_cachedFootageThumbnail = new Bitmap(img);
 				}
+
+				string thumbUrl = null;
+				try
+				{
+					Directory.CreateDirectory(_previewMediaCacheDir);
+					foreach (string old in Directory.GetFiles(_previewMediaCacheDir, "thumb_*.jpg"))
+					{
+						try { File.Delete(old); } catch { }
+					}
+					string thumbName = $"thumb_{requestId}_{DateTime.UtcNow.Ticks}.jpg";
+					File.WriteAllBytes(Path.Combine(_previewMediaCacheDir, thumbName), thumbBytes);
+					thumbUrl = $"https://app-script-media.local/{thumbName}";
+				}
+				catch { }
+
+				_cachedFootageThumbnailUrl = thumbUrl;
 				_cachedFootageThumbnailBase64 = "data:image/jpeg;base64," + Convert.ToBase64String(thumbBytes);
-				if (IsHandleCreated && !_isPreviewRendering && !_isPreviewPlaying) UpdatePreview();
+				string extLow = Path.GetExtension(matchedFile)?.ToLowerInvariant() ?? string.Empty;
+				_cachedFootageVideoPath = (isVideo && (extLow == ".mp4" || extLow == ".webm")) ? matchedFile : null;
+
+				if (IsHandleCreated && !_isPreviewRendering && !_isPreviewPlaying)
+				{
+					BeginInvoke(new Action(UpdatePreview));
+				}
 			}
 			catch { }
 		}
@@ -2084,8 +2257,24 @@ namespace VideoBatchMerger.ScriptBatch
 		{
 			if (_isPreviewRendering) _previewCts?.Cancel();
 			if (_isPreviewPlaying) CloseVideoPreview();
-			// 参数编辑始终使用同一张 GDI 画布。按 GIF 启用状态切换到 WebView
-			// 会丢失本地素材背景，导致停用/更换贴纸时手机预览变黑。
+			bool hasCloudPreview = _settings?.CloudStyle != null && _settings.CloudStyle.HasAnyCloudEffect;
+			if (hasCloudPreview && _webViewPreview != null)
+			{
+				if (_previewCanvas != null) _previewCanvas.Visible = false;
+				_webViewPreview.Visible = true;
+				_webViewPreview.BringToFront();
+				if (!_isWebViewReady && !_isWebViewInitializing)
+				{
+					InitializeWebViewAsync();
+				}
+				else
+				{
+					SendStateToWebView();
+				}
+				return;
+			}
+
+			// 本机内置字幕预设模式：沿用原有 GDI 实时画布
 			if (_previewCanvas != null) _previewCanvas.Visible = true;
 			if (_webViewPreview != null) _webViewPreview.Visible = false;
 			_previewCanvas?.Invalidate();
@@ -2199,7 +2388,24 @@ namespace VideoBatchMerger.ScriptBatch
 				{
 					_webViewPreview.CoreWebView2.SetVirtualHostNameToFolderMapping(
 						"app-preview.local", webPreviewDir, CoreWebView2HostResourceAccessKind.DenyCors);
-					_webViewPreview.CoreWebView2.Navigate("https://app-preview.local/preview.html");
+					var activeKernel = CloudStyle.CloudStyleClient.GetActiveKernelState();
+					string cloudKernelDir = activeKernel.KernelDir;
+					if (Directory.Exists(cloudKernelDir))
+					{
+						_webViewPreview.CoreWebView2.SetVirtualHostNameToFolderMapping(
+							"app-cloud-kernel.local", cloudKernelDir, CoreWebView2HostResourceAccessKind.Allow);
+					}
+					CloudStyle.CloudStyleClient.KernelChanged -= OnCloudKernelChanged;
+					CloudStyle.CloudStyleClient.KernelChanged += OnCloudKernelChanged;
+					Disposed -= OnPanelDisposedDetachKernel;
+					Disposed += OnPanelDisposedDetachKernel;
+					Directory.CreateDirectory(CloudStyle.CloudStyleClient.CacheRootDir);
+					_webViewPreview.CoreWebView2.SetVirtualHostNameToFolderMapping(
+						"app-cloud-cache.local", CloudStyle.CloudStyleClient.CacheRootDir, CoreWebView2HostResourceAccessKind.Allow);
+					Directory.CreateDirectory(_previewMediaCacheDir);
+					_webViewPreview.CoreWebView2.SetVirtualHostNameToFolderMapping(
+						"app-script-media.local", _previewMediaCacheDir, CoreWebView2HostResourceAccessKind.Allow);
+					_webViewPreview.CoreWebView2.Navigate($"https://app-preview.local/preview.html?kseq={activeKernel.EngineSeq}");
 				}
 			}
 			catch (Exception ex)
@@ -2210,6 +2416,32 @@ namespace VideoBatchMerger.ScriptBatch
 			{
 				_isWebViewInitializing = false;
 			}
+		}
+
+		private void OnPanelDisposedDetachKernel(object sender, EventArgs e)
+		{
+			CloudStyle.CloudStyleClient.KernelChanged -= OnCloudKernelChanged;
+		}
+
+		private void OnCloudKernelChanged()
+		{
+			if (IsDisposed) return;
+			if (InvokeRequired) { try { BeginInvoke(new Action(OnCloudKernelChanged)); } catch { } return; }
+			try
+			{
+				if (_webViewPreview?.CoreWebView2 == null) return;
+				var activeKernel = CloudStyle.CloudStyleClient.GetActiveKernelState();
+				string cloudKernelDir = activeKernel.KernelDir;
+				if (Directory.Exists(cloudKernelDir))
+				{
+					try { _webViewPreview.CoreWebView2.ClearVirtualHostNameToFolderMapping("app-cloud-kernel.local"); } catch { }
+					_webViewPreview.CoreWebView2.SetVirtualHostNameToFolderMapping(
+						"app-cloud-kernel.local", cloudKernelDir, CoreWebView2HostResourceAccessKind.Allow);
+				}
+				_isWebViewReady = false;
+				_webViewPreview.CoreWebView2.Navigate($"https://app-preview.local/preview.html?kseq={activeKernel.EngineSeq}&_r={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
+			}
+			catch { }
 		}
 
 		private void OnWebViewNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
@@ -2249,6 +2481,7 @@ namespace VideoBatchMerger.ScriptBatch
 				if (msg == null) return;
 
 				string action = msg.ContainsKey("action") ? msg["action"]?.ToString() : null;
+				if (_isProcessing) return;
 				if (action == "watermark_drag" && msg.ContainsKey("payload") && msg["payload"] is Dictionary<string, object> payload)
 				{
 					int x = Convert.ToInt32(payload["x"]);
@@ -2316,6 +2549,87 @@ namespace VideoBatchMerger.ScriptBatch
 						}));
 					}
 				}
+				else if ((action == "cloud_fx_drag" || action == "cloud_fx_scale")
+					&& msg.ContainsKey("payload") && msg["payload"] is Dictionary<string, object> fxPayload)
+				{
+					string slot = fxPayload.ContainsKey("slot") ? fxPayload["slot"]?.ToString() : null;
+					if (string.IsNullOrEmpty(slot) || !IsHandleCreated) return;
+					BeginInvoke(new Action(() =>
+					{
+						var cfg = _settings.CloudStyle ?? (_settings.CloudStyle = new CloudStyle.CloudStyleConfig());
+						if (action == "cloud_fx_drag")
+						{
+							float xPct = Math.Max(0f, Math.Min(100f, Convert.ToSingle(fxPayload["xPercent"])));
+							float yPct = Math.Max(0f, Math.Min(100f, Convert.ToSingle(fxPayload["yPercent"])));
+							if (string.Equals(slot, "particle", StringComparison.OrdinalIgnoreCase))
+							{
+								cfg.ParticleXPercent = xPct;
+								cfg.ParticleYPercent = yPct;
+							}
+							else if (string.Equals(slot, "element", StringComparison.OrdinalIgnoreCase))
+							{
+								cfg.ElementXPercent = xPct;
+								cfg.ElementYPercent = yPct;
+							}
+						}
+						else if (action == "cloud_fx_scale")
+						{
+							int sc = Convert.ToInt32(fxPayload["scalePct"]);
+							if (string.Equals(slot, "particle", StringComparison.OrdinalIgnoreCase))
+								cfg.ParticleScalePercent = Math.Max(40, Math.Min(140, sc));
+							else if (string.Equals(slot, "element", StringComparison.OrdinalIgnoreCase))
+								cfg.ElementScalePercent = Math.Max(10, Math.Min(100, sc));
+						}
+						_cloudFxInspector?.RefreshFromSettings();
+						SaveSettings();
+					}));
+				}
+				else if ((action == "sticker_select" || action == "sticker_drag" || action == "sticker_rotate" || action == "sticker_motion_end" || action == "sticker_scale")
+					&& msg.ContainsKey("payload") && msg["payload"] is Dictionary<string, object> stkPayload)
+				{
+					string stkId = stkPayload.ContainsKey("id") ? stkPayload["id"]?.ToString() : null;
+					if (string.IsNullOrEmpty(stkId) || !IsHandleCreated) return;
+					BeginInvoke(new Action(() =>
+					{
+						var target = _settings.GifStickers?.FirstOrDefault(s => string.Equals(s.Id, stkId, StringComparison.OrdinalIgnoreCase));
+						if (target == null) return;
+						_isWebViewUpdating = true;
+						try
+						{
+							_selectedSticker = target;
+							if (action == "sticker_drag")
+							{
+								target.XPercent = Math.Max(-30f, Math.Min(130f, Convert.ToSingle(stkPayload["xPercent"])));
+								target.YPercent = Math.Max(-30f, Math.Min(130f, Convert.ToSingle(stkPayload["yPercent"])));
+							}
+							else if (action == "sticker_rotate")
+							{
+								target.RotationAngle = Math.Max(-180f, Math.Min(180f, Convert.ToSingle(stkPayload["rotationAngle"])));
+							}
+							else if (action == "sticker_motion_end")
+							{
+								target.EndXPercent = Math.Max(-30f, Math.Min(130f, Convert.ToSingle(stkPayload["endXPercent"])));
+								target.EndYPercent = Math.Max(-30f, Math.Min(130f, Convert.ToSingle(stkPayload["endYPercent"])));
+							}
+							else if (action == "sticker_scale")
+							{
+								target.ScalePercent = Math.Max(5f, Math.Min(90f, Convert.ToSingle(stkPayload["scalePercent"])));
+							}
+							SyncStickerDetailsFromModel();
+							if (_lstGifStickers != null)
+							{
+								int idx = _lstGifStickers.Items.IndexOf(target);
+								if (idx >= 0 && _lstGifStickers.SelectedIndex != idx) _lstGifStickers.SelectedIndex = idx;
+								RefreshStickerList();
+							}
+							if (action != "sticker_select") SaveSettings();
+						}
+						finally
+						{
+							_isWebViewUpdating = false;
+						}
+					}));
+				}
 			}
 			catch (Exception ex)
 			{
@@ -2354,6 +2668,30 @@ namespace VideoBatchMerger.ScriptBatch
 						wmImgDataUrl = $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
 					}
 					catch { }
+				}
+
+				Dictionary<string, object> cloudPreview = null;
+				var cloudCfg = _settings.CloudStyle;
+				if (cloudCfg != null && cloudCfg.HasAnyCloudEffect)
+				{
+					if (!CloudStyle.CloudStyleClient.TryGetCachedPreviewPayload(cloudCfg, out cloudPreview))
+					{
+						var cfgCopy = cloudCfg.Clone();
+						_ = Task.Run(async () =>
+						{
+							try
+							{
+								await CloudStyle.CloudStyleClient.PreparePreviewPayloadAsync(cfgCopy, null, CancellationToken.None).ConfigureAwait(false);
+								if (IsHandleCreated) BeginInvoke(new Action(SendStateToWebView));
+							}
+							catch { }
+						});
+					}
+					else if (cloudPreview != null)
+					{
+						cloudPreview = CloudStyle.CloudStyleClient.AttachLiveFxConfig(cloudPreview, cloudCfg);
+						cloudPreview["overrides"] = CloudStyle.CloudStyleClient.BuildUserOverridesDict(_settings);
+					}
 				}
 
 				var dto = new Dictionary<string, object>
@@ -2400,16 +2738,118 @@ namespace VideoBatchMerger.ScriptBatch
 					["watermarkOffsetX"] = _settings.WatermarkOffsetX,
 					["watermarkOffsetY"] = _settings.WatermarkOffsetY,
 
-					["bgThumbnailDataUrl"] = _cachedFootageThumbnailBase64 ?? ""
+					["bgThumbnailDataUrl"] = !string.IsNullOrEmpty(_cachedFootageThumbnailUrl) ? _cachedFootageThumbnailUrl : (_cachedFootageThumbnailBase64 ?? ""),
+					["bgVideoUrl"] = ResolveFootageVideoPreviewUrl(),
+					["canvasWidth"] = _settings.CanvasWidth > 0 ? _settings.CanvasWidth : 1080,
+					["canvasHeight"] = _settings.CanvasHeight > 0 ? _settings.CanvasHeight : 1920,
+					["gifStickers"] = BuildGifStickersPreviewList(),
+					["cloudPreview"] = cloudPreview,
+					["locked"] = _isProcessing
 				};
 
-				var serializer = new JavaScriptSerializer();
+				var serializer = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
 				string json = serializer.Serialize(dto);
 				_webViewPreview.CoreWebView2.ExecuteScriptAsync($"window.updateFromHost({json});");
 			}
 			catch (Exception ex)
 			{
 				Debug.WriteLine("SendStateToWebView error: " + ex);
+			}
+		}
+
+		private string ResolveFootageVideoPreviewUrl()
+		{
+			try
+			{
+				if (string.IsNullOrWhiteSpace(_cachedFootageVideoPath) || !File.Exists(_cachedFootageVideoPath)) return string.Empty;
+				if (_webViewPreview?.CoreWebView2 == null) return string.Empty;
+				string dir = Path.GetDirectoryName(_cachedFootageVideoPath);
+				if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return string.Empty;
+				if (!string.Equals(_mappedFootageDir, dir, StringComparison.OrdinalIgnoreCase))
+				{
+					_webViewPreview.CoreWebView2.SetVirtualHostNameToFolderMapping(
+						"app-script-footage.local", dir, CoreWebView2HostResourceAccessKind.Allow);
+					_mappedFootageDir = dir;
+				}
+				string fileName = Uri.EscapeDataString(Path.GetFileName(_cachedFootageVideoPath));
+				return $"https://app-script-footage.local/{fileName}?v={_thumbnailRequestId}";
+			}
+			catch
+			{
+				return string.Empty;
+			}
+		}
+
+		private List<Dictionary<string, object>> BuildGifStickersPreviewList()
+		{
+			var list = new List<Dictionary<string, object>>();
+			if (_settings?.GifStickers == null || _settings.GifStickers.Count == 0) return list;
+
+			try { Directory.CreateDirectory(_previewMediaCacheDir); } catch { }
+
+			foreach (var stk in _settings.GifStickers)
+			{
+				if (stk == null || !stk.Enabled || string.IsNullOrWhiteSpace(stk.FilePath) || !File.Exists(stk.FilePath))
+					continue;
+
+				string url = StageStickerForWebPreview(stk.FilePath);
+				if (string.IsNullOrEmpty(url)) continue;
+
+				list.Add(new Dictionary<string, object>
+				{
+					["id"] = stk.Id,
+					["name"] = stk.Name ?? Path.GetFileName(stk.FilePath),
+					["url"] = url,
+					["enabled"] = stk.Enabled,
+					["xPercent"] = stk.XPercent,
+					["yPercent"] = stk.YPercent,
+					["scalePercent"] = stk.ScalePercent,
+					["rotationAngle"] = stk.RotationAngle,
+					["opacityPercent"] = stk.OpacityPercent,
+					["startTimeSec"] = stk.StartTimeSec,
+					["durationSec"] = stk.DurationSec,
+					["motionStyle"] = stk.MotionStyle,
+					["endXPercent"] = stk.EndXPercent,
+					["endYPercent"] = stk.EndYPercent,
+					["motionDurationSec"] = stk.MotionDurationSec,
+					["selected"] = ReferenceEquals(stk, _selectedSticker)
+				});
+			}
+			return list;
+		}
+
+		private string StageStickerForWebPreview(string filePath)
+		{
+			try
+			{
+				var fi = new FileInfo(filePath);
+				string cacheKey = $"{filePath}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}";
+				if (_stagedStickerUrlMap.TryGetValue(cacheKey, out string existingUrl))
+				{
+					return existingUrl;
+				}
+
+				string ext = Path.GetExtension(filePath)?.ToLowerInvariant();
+				if (string.IsNullOrWhiteSpace(ext)) ext = ".gif";
+				string hash;
+				using (var sha = System.Security.Cryptography.SHA256.Create())
+				{
+					byte[] hashBytes = sha.ComputeHash(Encoding.UTF8.GetBytes(cacheKey));
+					hash = BitConverter.ToString(hashBytes, 0, 8).Replace("-", "").ToLowerInvariant();
+				}
+				string stagedName = $"stk_{hash}{ext}";
+				string stagedPath = Path.Combine(_previewMediaCacheDir, stagedName);
+				if (!File.Exists(stagedPath))
+				{
+					File.Copy(filePath, stagedPath, true);
+				}
+				string url = $"https://app-script-media.local/{stagedName}";
+				_stagedStickerUrlMap[cacheKey] = url;
+				return url;
+			}
+			catch
+			{
+				return string.Empty;
 			}
 		}
 
@@ -2979,78 +3419,90 @@ namespace VideoBatchMerger.ScriptBatch
 			_cts = new CancellationTokenSource();
 			_btnStartBatch.Enabled = false;
 			_btnStopBatch.Enabled = true;
+			SetSynthesisLockState(true);
+
+			// 启动瞬间冻结整套参数快照，确保整批成片与锁定前确认的预览效果 100% 一致
+			var snapSer = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
+			var frozenSettings = snapSer.Deserialize<ScriptBatchSettings>(snapSer.Serialize(_settings)) ?? _settings;
 
 			int total = _items.Count;
 			int successCount = 0;
 			int failCount = 0;
 
 			_progressBar.Value = 0;
-			_lblStatusText.Text = $"批量流水线启动: 共 {total} 个视频任务待交付...";
+			_lblStatusText.Text = $"批量流水线启动: 共 {total} 个视频任务待交付（参数已锁定）...";
 
-			for (int i = 0; i < total; i++)
+			try
 			{
-				if (_cts.IsCancellationRequested) break;
-
-				var item = _items[i];
-				var row = FindRowByItem(item);
-
-				if (row != null)
+				for (int i = 0; i < total; i++)
 				{
-					row.Cells[5].Value = "处理中 ⏳";
-					_grid.ClearSelection();
-					row.Selected = true;
-				}
+					if (_cts.IsCancellationRequested) break;
 
-				int taskIdx = i + 1;
-				void UpdateProgress(int pct, string msg)
-				{
-					if (IsHandleCreated)
+					var item = _items[i];
+					var row = FindRowByItem(item);
+
+					if (row != null)
 					{
-						BeginInvoke((MethodInvoker)delegate
+						row.Cells[5].Value = "处理中 ⏳";
+						_grid.ClearSelection();
+						row.Selected = true;
+					}
+
+					int taskIdx = i + 1;
+					void UpdateProgress(int pct, string msg)
+					{
+						if (IsHandleCreated)
 						{
-							_progressBar.Value = Math.Max(0, Math.Min(100, pct));
-							_lblStatusText.Text = $"[{taskIdx}/{total}] {item.DisplayTitle}: {msg}";
-							if (row != null) row.Cells[5].Value = $"{pct}% {msg}";
-						});
+							BeginInvoke((MethodInvoker)delegate
+							{
+								_progressBar.Value = Math.Max(0, Math.Min(100, pct));
+								_lblStatusText.Text = $"[{taskIdx}/{total}] {item.DisplayTitle}: {msg}";
+								if (row != null) row.Cells[5].Value = $"{pct}% {msg}";
+							});
+						}
 					}
-				}
 
-				bool ok = await ScriptBatchComposer.ProcessItemAsync(
-					item,
-					_settings,
-					singleFootageAssignments == null ? _footageFiles : new List<string> { singleFootageAssignments[i] },
-					outDir,
-					UpdateProgress,
-					_cts.Token
-				);
+					bool ok = await ScriptBatchComposer.ProcessItemAsync(
+						item,
+						frozenSettings,
+						singleFootageAssignments == null ? _footageFiles : new List<string> { singleFootageAssignments[i] },
+						outDir,
+						UpdateProgress,
+						_cts.Token
+					);
 
-				if (ok)
-				{
-					successCount++;
-					if (row != null)
+					if (ok)
 					{
-						row.Cells[5].Value = "✅ 完成";
-						row.Cells[6].Value = item.QcBadge;
-						row.Cells[6].ToolTipText = item.QcDetails;
+						successCount++;
+						if (row != null)
+						{
+							row.Cells[5].Value = "✅ 完成";
+							row.Cells[6].Value = item.QcBadge;
+							row.Cells[6].ToolTipText = item.QcDetails;
+						}
 					}
-				}
-				else
-				{
-					failCount++;
-					if (row != null)
+					else
 					{
-						row.Cells[5].Value = "❌ 失败";
-						row.Cells[6].Value = item.QcBadge;
-						row.Cells[6].ToolTipText = item.QcDetails;
+						failCount++;
+						if (row != null)
+						{
+							row.Cells[5].Value = "❌ 失败";
+							row.Cells[6].Value = item.QcBadge;
+							row.Cells[6].ToolTipText = item.QcDetails;
+						}
 					}
-				}
 
-				await Task.Delay(150);
+					await Task.Delay(150);
+				}
+			}
+			finally
+			{
+				_isProcessing = false;
+				SetSynthesisLockState(false);
+				_btnStartBatch.Enabled = true;
+				_btnStopBatch.Enabled = false;
 			}
 
-			_isProcessing = false;
-			_btnStartBatch.Enabled = true;
-			_btnStopBatch.Enabled = false;
 			_progressBar.Value = 100;
 
 			string summary = $"批量生产完成！成功: {successCount} 条，失败: {failCount} 条。";
@@ -3058,6 +3510,28 @@ namespace VideoBatchMerger.ScriptBatch
 			_lblStatusText.ForeColor = successCount > 0 ? AccentGreen : AccentYellow;
 
 			MessageBox.Show(this, $"{summary}\n\n成品已全部安全存入:\n{outDir}", "批量成片完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+		}
+
+		private void SetSynthesisLockState(bool locked)
+		{
+			if (_rightSettingsFlow != null)
+			{
+				foreach (Control ctrl in _rightSettingsFlow.Controls)
+				{
+					if (ctrl == _pnlTopExec || ctrl == _pnlSettingsLockedBanner) continue;
+					ctrl.Enabled = !locked;
+				}
+			}
+			if (_pnlSettingsLockedBanner != null) _pnlSettingsLockedBanner.Visible = locked;
+			if (_txtOutputDir != null) _txtOutputDir.Enabled = !locked;
+			if (_btnBrowseOutput != null) _btnBrowseOutput.Enabled = !locked;
+			if (_btnPreviewSelected != null) _btnPreviewSelected.Enabled = !locked;
+			if (_btnPresetLibrary != null) _btnPresetLibrary.Enabled = !locked;
+			if (_previewBottomContainer != null) _previewBottomContainer.Enabled = !locked;
+			if (_leftTopBar != null) _leftTopBar.Enabled = !locked;
+			if (_grid != null) _grid.ReadOnly = locked;
+			UpdatePreview();
+			SendStateToWebView();
 		}
 
 		private void StopBatchProcessing()
@@ -4908,11 +5382,31 @@ namespace VideoBatchMerger.ScriptBatch
 				{
 					g.DrawString(isVertical ? "📱 9:16 (1080×1920)" : "🖥️ 16:9 (1920×1080)", badgeFont2, textMutedBrush, screenX + 13, screenY + (isVertical ? 24 : 10));
 				}
+
+				if (_panel._isProcessing)
+				{
+					using var lockBg = new SolidBrush(Color.FromArgb(220, 180, 83, 9));
+					using var lockPen = new Pen(Color.FromArgb(230, 251, 191, 36), 1f);
+					using var lockFg = new SolidBrush(Color.FromArgb(254, 243, 199));
+					using var lockFont = new Font("Microsoft YaHei UI", 7.8f, FontStyle.Bold);
+					string lockText = "🔒 合成中 · 参数已锁定";
+					var sz = g.MeasureString(lockText, lockFont);
+					float lw = sz.Width + 16;
+					float lh = 22;
+					float lx = screenX + (screenW - lw) / 2f;
+					float ly = screenY + (isVertical ? 46 : 32);
+					var lockRect = new RectangleF(lx, ly, lw, lh);
+					using var lockPath = GetRoundedRectPath(lockRect, 11f);
+					g.FillPath(lockBg, lockPath);
+					g.DrawPath(lockPen, lockPath);
+					g.DrawString(lockText, lockFont, lockFg, lx + 8, ly + 4);
+				}
 			}
 
 			protected override void OnMouseDown(MouseEventArgs e)
 			{
 				base.OnMouseDown(e);
+				if (_panel._isProcessing) return;
 				if (e.Button != MouseButtons.Left) return;
 				if (_lastScreenRect.Width <= 0 || _lastScreenRect.Height <= 0) return;
 				if (_panel._selectedSticker != null && _panel._selectedSticker.Enabled && _panel._selectedSticker.MotionStyle != 0)
@@ -5000,6 +5494,7 @@ namespace VideoBatchMerger.ScriptBatch
 			protected override void OnMouseMove(MouseEventArgs e)
 			{
 				base.OnMouseMove(e);
+				if (_panel._isProcessing) return;
 				if (_isDraggingMotionEnd && _activeSticker != null && _lastScreenRect.Width > 0 && _lastScreenRect.Height > 0)
 				{
 					_activeSticker.EndXPercent = (float)Math.Round(Math.Max(-30f, Math.Min(130f, (e.X - _lastScreenRect.X) * 100f / _lastScreenRect.Width)));

@@ -532,6 +532,223 @@ namespace VideoBatchMerger.SmartCompose
 			return result;
 		}
 
+		/// <summary>
+		/// 读取「视频拼屏 · 谷歌表格批量模式」待处理任务行（支持区域 1~5 链接、可选模板列、自动跳过已完成行）
+		/// </summary>
+		public static async Task<List<SplitScreenBatch.SplitScreenBatchTaskItem>> ReadSplitScreenSheetTasksAsync(
+			SmartComposeSettings authSettings,
+			SplitScreenBatch.SplitScreenBatchSettings batchSettings,
+			CancellationToken ct)
+		{
+			string spreadsheetId = ExtractSpreadsheetId(batchSettings.SheetUrl);
+			if (string.IsNullOrWhiteSpace(spreadsheetId))
+				throw new InvalidOperationException("请先填写有效的 Google 表格链接。");
+
+			int colR1 = ParseColumnLetterToIndex(batchSettings.ColRegion1);
+			int colR2 = ParseColumnLetterToIndex(batchSettings.ColRegion2);
+			int colR3 = ParseColumnLetterToIndex(batchSettings.ColRegion3);
+			int colR4 = ParseColumnLetterToIndex(batchSettings.ColRegion4);
+			int colR5 = ParseColumnLetterToIndex(batchSettings.ColRegion5);
+			int colLayout = ParseColumnLetterToIndex(batchSettings.ColLayout);
+			int colOut = ParseColumnLetterToIndex(batchSettings.ColOutputLink);
+			int colSeq = ParseColumnLetterToIndex(batchSettings.ColTaskSeq);
+			int colTask = ParseColumnLetterToIndex(batchSettings.ColTaskName);
+			int colStatus = ParseColumnLetterToIndex(batchSettings.ColStatus);
+
+			if (colR1 < 0 || colR2 < 0)
+				throw new InvalidOperationException("请先点击【读取表头】并至少指定「区域 1」与「区域 2」素材链接列。");
+
+			string token = await EnsureValidAccessTokenAsync(authSettings, ct).ConfigureAwait(false);
+			using var http = CreateHttpClient(authSettings.ProxyUrl, 45);
+
+			string tabName = string.IsNullOrWhiteSpace(batchSettings.SheetTabName) ? "Sheet1" : batchSettings.SheetTabName;
+			string range = Uri.EscapeDataString($"'{tabName.Replace("'", "''")}'!A1:AZ500");
+			string url = $"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheetId}?ranges={range}&includeGridData=true&fields=sheets.data.rowData.values(formattedValue,hyperlink,textFormatRuns,chipRuns)";
+
+			using var req = new HttpRequestMessage(HttpMethod.Get, url);
+			req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+			var resp = await http.SendAsync(req, ct).ConfigureAwait(false);
+			string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+			if (!resp.IsSuccessStatusCode)
+				throw new InvalidOperationException($"拉取拼屏表格任务失败 ({(int)resp.StatusCode}): {body}");
+
+			var result = new List<SplitScreenBatch.SplitScreenBatchTaskItem>();
+			var root = Json.DeserializeObject(body) as Dictionary<string, object>;
+			if (root == null || !root.TryGetValue("sheets", out object sheetsObj) || !(sheetsObj is object[] sheetsArr) || sheetsArr.Length == 0)
+				return result;
+
+			var firstSheet = sheetsArr[0] as Dictionary<string, object>;
+			if (firstSheet == null || !firstSheet.TryGetValue("data", out object dataObj) || !(dataObj is object[] dataArr) || dataArr.Length == 0)
+				return result;
+
+			var grid = dataArr[0] as Dictionary<string, object>;
+			if (grid == null || !grid.TryGetValue("rowData", out object rowsObj) || !(rowsObj is object[] rowData))
+				return result;
+
+			int[] regionCols = { colR1, colR2, colR3, colR4, colR5 };
+			int seq = 0;
+
+			for (int r = 1; r < rowData.Length; r++)
+			{
+				var rowDict = rowData[r] as Dictionary<string, object>;
+				if (rowDict == null || !rowDict.TryGetValue("values", out object valsObj) || !(valsObj is object[] cells))
+					continue;
+
+				string statusVal = colStatus >= 0 && colStatus < cells.Length ? ExtractCellText(cells[colStatus]) : string.Empty;
+				bool statusDone = !string.IsNullOrWhiteSpace(statusVal) &&
+					(statusVal.Contains("已完成") || statusVal.Equals("完成", StringComparison.OrdinalIgnoreCase) ||
+					 statusVal.Equals("Done", StringComparison.OrdinalIgnoreCase) || statusVal.Equals("OK", StringComparison.OrdinalIgnoreCase));
+
+				var existingOutUrls = colOut >= 0 && colOut < cells.Length ? ExtractCellUrls(cells[colOut]) : new List<string>();
+				if (statusDone || existingOutUrls.Count > 0)
+					continue;
+
+				var regions = SplitScreenBatch.SplitScreenBatchTaskItem.CreateDefaultRegions();
+				int filledCount = 0;
+				for (int idx = 0; idx < 5; idx++)
+				{
+					int cIdx = regionCols[idx];
+					if (cIdx < 0 || cIdx >= cells.Length) continue;
+					var urls = ExtractCellUrls(cells[cIdx]);
+					if (urls.Count > 0)
+					{
+						regions[idx].SourceUrl = urls[0];
+						filledCount++;
+					}
+					else
+					{
+						string rawText = ExtractCellText(cells[cIdx]);
+						if (!string.IsNullOrWhiteSpace(rawText) && File.Exists(rawText.Trim('"')))
+						{
+							regions[idx].LocalVideoPath = rawText.Trim('"');
+							filledCount++;
+						}
+					}
+				}
+				if (filledCount < 2) continue;
+
+				string taskSeq = colSeq >= 0 && colSeq < cells.Length ? ExtractCellText(cells[colSeq]) : string.Empty;
+				string taskName = colTask >= 0 && colTask < cells.Length ? ExtractCellText(cells[colTask]) : string.Empty;
+				if (string.IsNullOrWhiteSpace(taskName))
+				{
+					taskName = !string.IsNullOrWhiteSpace(taskSeq) ? taskSeq : $"拼屏任务_{r + 1}";
+				}
+				string rawLayout = colLayout >= 0 && colLayout < cells.Length ? ExtractCellText(cells[colLayout]) : string.Empty;
+				var resolvedLayout = SplitScreenBatch.SplitScreenBatchLayoutCatalog.ResolveLayout(rawLayout, filledCount, batchSettings);
+
+				seq++;
+				var item = new SplitScreenBatch.SplitScreenBatchTaskItem
+				{
+					Index = seq,
+					SheetRowNumber = r + 1,
+					TaskSeq = taskSeq.Trim(),
+					TaskName = taskName.Trim(),
+					RawLayoutSpec = rawLayout.Trim(),
+					LayoutId = resolvedLayout.Id,
+					MainRegionIndex = 0,
+					MixAllAudio = false,
+					Regions = regions,
+					Status = "待下载"
+				};
+
+				// 恢复该行已保存的构图微调（关闭重开软件不丢参数；若表格已换新批次视频或格数变多，自动忽略旧批次覆盖）
+				string ovKey = batchSettings.BuildTaskOverrideKey(item.SheetRowNumber);
+				if (batchSettings.SavedTaskOverrides != null &&
+					batchSettings.SavedTaskOverrides.TryGetValue(ovKey, out var saved) && saved != null)
+				{
+					string curFp = item.ComputeSourceFingerprint();
+					bool hasSavedFp = !string.IsNullOrWhiteSpace(saved.SourceFingerprint);
+					bool fpMatched = hasSavedFp && string.Equals(saved.SourceFingerprint, curFp, StringComparison.OrdinalIgnoreCase);
+					var savedLayout = !string.IsNullOrWhiteSpace(saved.LayoutId)
+						? SplitScreenBatch.SplitScreenBatchLayoutCatalog.GetById(saved.LayoutId)
+						: null;
+					bool legacyCompatible = !hasSavedFp && (savedLayout == null || savedLayout.RegionCount >= filledCount);
+
+					if (fpMatched || legacyCompatible)
+					{
+						if (savedLayout != null)
+							item.LayoutId = savedLayout.Id;
+						item.MainRegionIndex = Math.Max(0, Math.Min(4, saved.MainRegionIndex));
+						item.MixAllAudio = saved.MixAllAudio;
+						item.FramingConfirmed = fpMatched && saved.FramingConfirmed;
+						if (saved.Regions != null)
+						{
+							for (int i = 0; i < Math.Min(5, saved.Regions.Count); i++)
+							{
+								if (saved.Regions[i] == null) continue;
+								item.Regions[i].FitMode = saved.Regions[i].FitMode;
+								item.Regions[i].ScaleRatio = saved.Regions[i].ScaleRatio > 0.2 ? saved.Regions[i].ScaleRatio : 1.0;
+								item.Regions[i].CropXPercent = saved.Regions[i].CropXPercent;
+								item.Regions[i].CropYPercent = saved.Regions[i].CropYPercent;
+								item.Regions[i].RotationDegrees = ((saved.Regions[i].RotationDegrees % 360) + 360) % 360;
+								item.Regions[i].FlipHorizontal = saved.Regions[i].FlipHorizontal;
+								item.Regions[i].VolumePercent = saved.Regions[i].VolumePercent;
+								item.Regions[i].HasCustomWindow = saved.Regions[i].HasCustomWindow;
+								item.Regions[i].WindowX = saved.Regions[i].WindowX;
+								item.Regions[i].WindowY = saved.Regions[i].WindowY;
+								item.Regions[i].WindowW = saved.Regions[i].WindowW;
+								item.Regions[i].WindowH = saved.Regions[i].WindowH;
+								item.Regions[i].PipLockAspect = saved.Regions[i].PipLockAspect;
+								item.Regions[i].PipCornerRadius = Math.Max(0, Math.Min(64, saved.Regions[i].PipCornerRadius));
+								item.Regions[i].PipBorderWidth = Math.Max(0, Math.Min(16, saved.Regions[i].PipBorderWidth));
+								item.Regions[i].PipBorderColorHex = string.IsNullOrWhiteSpace(saved.Regions[i].PipBorderColorHex) ? "#FFFFFF" : saved.Regions[i].PipBorderColorHex;
+							}
+						}
+					}
+				}
+
+				result.Add(item);
+			}
+			return result;
+		}
+
+		public static async Task UpdateSplitScreenSheetRowAsync(
+			SmartComposeSettings authSettings,
+			SplitScreenBatch.SplitScreenBatchSettings batchSettings,
+			int rowNumber,
+			string outputDriveUrl,
+			string statusText,
+			CancellationToken ct)
+		{
+			if (rowNumber <= 1) return;
+			string spreadsheetId = ExtractSpreadsheetId(batchSettings.SheetUrl);
+			if (string.IsNullOrWhiteSpace(spreadsheetId)) return;
+
+			string token = await EnsureValidAccessTokenAsync(authSettings, ct).ConfigureAwait(false);
+			string tabName = string.IsNullOrWhiteSpace(batchSettings.SheetTabName) ? "Sheet1" : batchSettings.SheetTabName;
+			string escapedTab = tabName.Replace("'", "''");
+
+			int colOut = ParseColumnLetterToIndex(batchSettings.ColOutputLink);
+			int colStatus = ParseColumnLetterToIndex(batchSettings.ColStatus);
+			using var http = CreateHttpClient(authSettings.ProxyUrl, 30);
+
+			async Task WriteCellAsync(int colIdx, string value)
+			{
+				if (colIdx < 0 || value == null) return;
+				string colLetter = ColumnIndexToLetter(colIdx);
+				string cellRange = Uri.EscapeDataString($"'{escapedTab}'!{colLetter}{rowNumber}");
+				string url = $"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheetId}/values/{cellRange}?valueInputOption=USER_ENTERED";
+				var payload = new Dictionary<string, object>
+				{
+					["values"] = new object[] { new object[] { value } }
+				};
+				using var req = new HttpRequestMessage(HttpMethod.Put, url);
+				req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+				req.Content = new StringContent(Json.Serialize(payload), Encoding.UTF8, "application/json");
+				var resp = await http.SendAsync(req, ct).ConfigureAwait(false);
+				if (!resp.IsSuccessStatusCode)
+				{
+					string err = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+					throw new InvalidOperationException($"回填表格失败 ({(int)resp.StatusCode}): {err}");
+				}
+			}
+
+			if (!string.IsNullOrWhiteSpace(outputDriveUrl))
+				await WriteCellAsync(colOut, outputDriveUrl).ConfigureAwait(false);
+			if (!string.IsNullOrWhiteSpace(statusText))
+				await WriteCellAsync(colStatus, statusText).ConfigureAwait(false);
+		}
+
 		private static string ExtractCellText(object cellObj)
 		{
 			if (cellObj is Dictionary<string, object> dict)

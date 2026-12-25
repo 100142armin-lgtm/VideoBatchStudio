@@ -1656,28 +1656,97 @@ namespace VideoBatchMerger.SmartCompose
 				}
 			}
 
+			string srtPath = null;
 			string assPath = null;
+			var cloudCfg = subCopy?.CloudStyle;
+			bool useCloudSub = settings.BurnSubtitlesEnabled && cloudCfg != null && cloudCfg.HasCloudSubtitle && mergedWords.Count > 0;
+			bool useCloudFx = cloudCfg != null && cloudCfg.HasAnyCloudFx;
+
 			if (settings.BurnSubtitlesEnabled && mergedWords.Count > 0)
 			{
-				string srtPath = Path.Combine(workDir, "aligned_subtitles.srt");
+				srtPath = Path.Combine(workDir, "aligned_subtitles.srt");
 				WriteSrtAndWordsJson(srtPath, mergedWords);
-				assPath = Path.Combine(workDir, "aligned_subtitles.ass");
-				ScriptBatchComposer.BuildAssSubtitleFile(srtPath, assPath, subCopy);
+				if (!useCloudSub)
+				{
+					assPath = Path.Combine(workDir, "aligned_subtitles.ass");
+					ScriptBatchComposer.BuildAssSubtitleFile(srtPath, assPath, subCopy);
+				}
 			}
 			progressCallback?.Invoke(62);
 
-			// 3. 烧录爆款 ASS 字幕 + 可选水印叠加 + 可选人声响度均衡 (-14 LUFS) + 可选 BGM 混音（优先 NVENC 显卡加速，自动回退 CPU）
+			// 3. 烧录字幕（内置 ASS 或云端无损 Skia 字幕）+ 可选云端特效 (粒子/边框/元素) + 水印 + 人声响度均衡 (-14 LUFS) + BGM 混音
 			bool hasAss = !string.IsNullOrEmpty(assPath) && File.Exists(assPath);
 			bool hasWm = !string.IsNullOrEmpty(watermarkPngPath) && File.Exists(watermarkPngPath);
 			bool hasBgm = settings.BgmEnabled && !string.IsNullOrWhiteSpace(settings.BgmPath) && File.Exists(settings.BgmPath);
 			bool hasLoudnorm = settings.LoudnormEnabled;
 
-			if (!hasAss && !hasWm && !hasBgm && !hasLoudnorm)
+			if (useCloudSub)
+			{
+				// 云端无损字幕路径：若需响度均衡/BGM 则先以 -c:v copy 零视频重编处理音轨，再单遍无损合成云端字幕+特效+水印
+				string videoForCloud = mergedTemp;
+				string audioTempMp4 = null;
+				if (hasLoudnorm || hasBgm)
+				{
+					audioTempMp4 = Path.Combine(workDir, "audio_ready.mp4");
+					var aInputs = new StringBuilder();
+					aInputs.Append($"-i {ScriptBatchComposer.QuoteArg(mergedTemp)} ");
+					var aFc = new StringBuilder();
+					if (hasBgm) aInputs.Append($"-stream_loop -1 -i {ScriptBatchComposer.QuoteArg(settings.BgmPath)} ");
+					if (hasLoudnorm && hasBgm)
+					{
+						double bgmVol = Math.Max(0.02, Math.Min(0.8, settings.BgmVolumePercent / 100.0));
+						aFc.Append($"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11[anorm];[1:a]volume={bgmVol.ToString("0.00", CultureInfo.InvariantCulture)}[bgm];[anorm][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]");
+					}
+					else if (hasLoudnorm)
+					{
+						aFc.Append("[0:a]loudnorm=I=-14:TP=-1.5:LRA=11[aout]");
+					}
+					else
+					{
+						double bgmVol = Math.Max(0.02, Math.Min(0.8, settings.BgmVolumePercent / 100.0));
+						aFc.Append($"[1:a]volume={bgmVol.ToString("0.00", CultureInfo.InvariantCulture)}[bgm];[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]");
+					}
+					string audioCmd = $"-hide_banner -y {aInputs}-filter_complex \"{aFc}\" -map \"0:v\" -map \"[aout]\" -c:v copy -c:a aac -b:a 128k {ScriptBatchComposer.QuoteArg(audioTempMp4)}";
+					bool aOk = await RunFfmpegAsync(ffmpegPath, audioCmd, ct);
+					if (aOk && File.Exists(audioTempMp4) && new FileInfo(audioTempMp4).Length > 2048)
+					{
+						videoForCloud = audioTempMp4;
+					}
+				}
+
+				string wordsJsonPath = srtPath + ".words.json";
+				var userOverrides = CloudStyle.CloudStyleClient.BuildUserOverridesDict(subCopy);
+				await CloudStyle.CloudStyleRenderEngine.RenderCloudSubtitleAndFxAsync(
+					cloudCfg,
+					videoForCloud,
+					srtPath,
+					File.Exists(wordsJsonPath) ? wordsJsonPath : null,
+					outputPath,
+					ffmpegPath,
+					hasWm ? watermarkPngPath : null,
+					settings.ExportBitratePreset,
+					"auto",
+					settings.ProxyUrl,
+					workDir,
+					p => progressCallback?.Invoke(64 + (int)(p * 0.36)),
+					null,
+					ct,
+					userOverrides);
+
+				progressCallback?.Invoke(100);
+				return (mergedWords, srtPath, rawFinalRecognized);
+			}
+
+			if (!hasAss && !hasWm && !hasBgm && !hasLoudnorm && !useCloudFx)
 			{
 				File.Copy(mergedTemp, outputPath, true);
 				progressCallback?.Invoke(100);
 				return (mergedWords, assPath, rawFinalRecognized);
 			}
+
+			var cloudFxOverlays = useCloudFx
+				? await CloudStyle.CloudStyleRenderEngine.PrepareCloudFxOverlaysAsync(cloudCfg, settings.ProxyUrl, null, ct)
+				: new List<CloudStyle.CloudStyleElementOverlay>();
 
 			var inputsSb = new StringBuilder();
 			inputsSb.Append($"-i {ScriptBatchComposer.QuoteArg(mergedTemp)} ");
@@ -1697,10 +1766,16 @@ namespace VideoBatchMerger.SmartCompose
 
 			var fc = new StringBuilder();
 			string curV = "0:v";
+			if (cloudFxOverlays.Count > 0)
+			{
+				CloudStyle.CloudStyleRenderEngine.AppendCloudFxToFilterGraph(
+					cloudFxOverlays, w, h, ref nextIdx, inputsSb, fc, ref curV);
+			}
 			if (hasAss)
 			{
 				string escapedAss = EscapeFfmpegFilterPath(assPath);
-				fc.Append($"[{curV}]ass='{escapedAss}'[vsub];");
+				string curVBracket = curV == "0:v" ? "[0:v]" : $"[{curV}]";
+				fc.Append($"{curVBracket}ass='{escapedAss}'[vsub];");
 				curV = "vsub";
 			}
 			if (hasWm)

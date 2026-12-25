@@ -166,6 +166,9 @@ namespace VideoBatchMerger.ScriptBatch
 		// GIF 动图贴纸 (支持多贴纸、旋转、缩放、出现时间)
 		public List<GifStickerItem> GifStickers { get; set; } = new List<GifStickerItem>();
 
+		// 云端字幕与特效库配置（可选增强；不启用时 100% 保留现有内置字幕库）
+		public CloudStyle.CloudStyleConfig CloudStyle { get; set; } = new CloudStyle.CloudStyleConfig();
+
 		// 视频标题独立图层，不读取字幕或水印参数。
 		public MergeTitlePlan ScriptTitlePlan { get; set; } = new MergeTitlePlan
 		{

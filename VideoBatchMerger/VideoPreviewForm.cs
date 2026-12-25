@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Windows.Forms.Integration;
 using System.Windows.Controls;
@@ -35,6 +36,9 @@ public sealed class VideoPreviewForm : Form
 	private TimeSpan _totalDuration = TimeSpan.Zero;
 	private double _startSeconds = 0.0;
 	private double _endSeconds = 0.0;
+	private bool _fallbackAttempted;
+	private bool _isClosing;
+	private string _fallbackTempPath;
 
 	public VideoPreviewForm(string videoPath, string title = "视频播放预览", bool deleteOnClose = true, double startSeconds = 0.0, double endSeconds = 0.0)
 	{
@@ -54,9 +58,9 @@ public sealed class VideoPreviewForm : Form
 	private void InitializeUi(string title)
 	{
 		Text = title;
-		Width = 720;
+		Width = 820;
 		Height = 860;
-		MinimumSize = new Size(520, 600);
+		MinimumSize = new Size(760, 600);
 		StartPosition = FormStartPosition.CenterParent;
 		BackColor = System.Drawing.Color.FromArgb(20, 24, 30);
 		ForeColor = System.Drawing.Color.White;
@@ -195,22 +199,23 @@ public sealed class VideoPreviewForm : Form
 
 		_chkLoop = new System.Windows.Forms.CheckBox
 		{
-			Text = "🔁 循环播放",
+			Text = "循环播放",
 			Checked = true,
-			Location = new System.Drawing.Point(340, 9),
+			Location = new System.Drawing.Point(322, 9),
 			AutoSize = true,
 			ForeColor = System.Drawing.Color.FromArgb(210, 220, 235),
 			Cursor = Cursors.Hand
 		};
 		btnRow.Controls.Add(_chkLoop);
 
-		// Right-aligned controls
+		// Right-aligned controls (computed against btnRow.Width after layout)
+		int bw = ClientSize.Width - 24;
 		_btnClose = new System.Windows.Forms.Button
 		{
 			Text = "关闭 (Esc)",
 			Size = new Size(82, 32),
 			Anchor = AnchorStyles.Top | AnchorStyles.Right,
-			Location = new System.Drawing.Point(bottomPanel.ClientSize.Width - 96, 3),
+			Location = new System.Drawing.Point(bw - 86, 3),
 			FlatStyle = FlatStyle.Flat,
 			BackColor = System.Drawing.Color.FromArgb(64, 70, 82),
 			ForeColor = System.Drawing.Color.White,
@@ -223,9 +228,9 @@ public sealed class VideoPreviewForm : Form
 		_btnOpenExternal = new System.Windows.Forms.Button
 		{
 			Text = "系统播放器打开",
-			Size = new Size(115, 32),
+			Size = new Size(112, 32),
 			Anchor = AnchorStyles.Top | AnchorStyles.Right,
-			Location = new System.Drawing.Point(bottomPanel.ClientSize.Width - 220, 3),
+			Location = new System.Drawing.Point(bw - 204, 3),
 			FlatStyle = FlatStyle.Flat,
 			BackColor = System.Drawing.Color.FromArgb(48, 54, 66),
 			ForeColor = System.Drawing.Color.White,
@@ -261,9 +266,9 @@ public sealed class VideoPreviewForm : Form
 			Maximum = 100,
 			Value = 100,
 			TickStyle = TickStyle.None,
-			Size = new Size(70, 32),
+			Size = new Size(72, 32),
 			Anchor = AnchorStyles.Top | AnchorStyles.Right,
-			Location = new System.Drawing.Point(bottomPanel.ClientSize.Width - 300, 4),
+			Location = new System.Drawing.Point(bw - 282, 4),
 			Cursor = Cursors.Hand
 		};
 		_trackVolume.ValueChanged += (s, e) =>
@@ -281,7 +286,7 @@ public sealed class VideoPreviewForm : Form
 			Text = "🔊",
 			Size = new Size(34, 32),
 			Anchor = AnchorStyles.Top | AnchorStyles.Right,
-			Location = new System.Drawing.Point(bottomPanel.ClientSize.Width - 338, 3),
+			Location = new System.Drawing.Point(bw - 320, 3),
 			FlatStyle = FlatStyle.Flat,
 			BackColor = System.Drawing.Color.FromArgb(48, 54, 66),
 			ForeColor = System.Drawing.Color.White,
@@ -338,6 +343,7 @@ public sealed class VideoPreviewForm : Form
 
 		FormClosing += (s, e) =>
 		{
+			_isClosing = true;
 			_playTimer.Stop();
 			try
 			{
@@ -348,30 +354,22 @@ public sealed class VideoPreviewForm : Form
 			{
 			}
 
-			if (_deleteOnClose && !string.IsNullOrEmpty(_videoPath) && File.Exists(_videoPath))
+			void ScheduleDelete(string pathToDel)
 			{
+				if (string.IsNullOrEmpty(pathToDel) || !File.Exists(pathToDel)) return;
 				try
 				{
-					// Short delay to let OS release file handle if needed
 					System.Threading.ThreadPool.QueueUserWorkItem(delegate
 					{
 						System.Threading.Thread.Sleep(500);
-						try
-						{
-							if (File.Exists(_videoPath))
-							{
-								File.Delete(_videoPath);
-							}
-						}
-						catch
-						{
-						}
+						try { if (File.Exists(pathToDel)) File.Delete(pathToDel); } catch { }
 					});
 				}
-				catch
-				{
-				}
+				catch { }
 			}
+
+			if (_deleteOnClose) ScheduleDelete(_videoPath);
+			ScheduleDelete(_fallbackTempPath);
 		};
 	}
 
@@ -427,10 +425,70 @@ public sealed class VideoPreviewForm : Form
 		}
 	}
 
-	private void MediaElement_MediaFailed(object sender, System.Windows.ExceptionRoutedEventArgs e)
+	private async void MediaElement_MediaFailed(object sender, System.Windows.ExceptionRoutedEventArgs e)
 	{
 		_playTimer.Stop();
-		MessageBox.Show(this, "视频解码播放异常: " + e.ErrorException?.Message, "解码错误", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+		if (_isClosing) return;
+
+		string origErr = e.ErrorException?.Message ?? "未知解码异常";
+		if (!_fallbackAttempted && File.Exists(_videoPath))
+		{
+			_fallbackAttempted = true;
+			string ffmpeg = VideoBatchMerger.ScriptBatch.ScriptBatchComposer.FindFfmpegExe();
+			if (!string.IsNullOrWhiteSpace(ffmpeg))
+			{
+				_lblTime.Text = "正在兼容转码...";
+				_btnPlayPause.Enabled = false;
+				string compatMp4 = Path.Combine(Path.GetTempPath(), "vbs_compat_play_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mp4");
+				bool ok = await Task.Run(() =>
+				{
+					try
+					{
+						var psi = new ProcessStartInfo
+						{
+							FileName = ffmpeg,
+							Arguments = $"-y -hide_banner -loglevel error -i \"{_videoPath}\" -c:v libx264 -preset ultrafast -crf 22 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart \"{compatMp4}\"",
+							UseShellExecute = false,
+							CreateNoWindow = true,
+							RedirectStandardError = true
+						};
+						using var p = Process.Start(psi);
+						if (p == null) return false;
+						if (!p.WaitForExit(60000)) { try { p.Kill(); } catch { } return false; }
+						return p.ExitCode == 0 && File.Exists(compatMp4) && new FileInfo(compatMp4).Length > 4096;
+					}
+					catch { return false; }
+				});
+
+				if (_isClosing)
+				{
+					try { if (File.Exists(compatMp4)) File.Delete(compatMp4); } catch { }
+					return;
+				}
+				_btnPlayPause.Enabled = true;
+				if (ok)
+				{
+					_fallbackTempPath = compatMp4;
+					try
+					{
+						_mediaElement.Source = new Uri(Path.GetFullPath(compatMp4));
+						_mediaElement.Play();
+						_isPlaying = true;
+						_btnPlayPause.Text = "⏸ 暂停 (空格)";
+						_playTimer.Start();
+						return;
+					}
+					catch { }
+				}
+				else
+				{
+					try { if (File.Exists(compatMp4)) File.Delete(compatMp4); } catch { }
+				}
+			}
+		}
+
+		_lblTime.Text = "解码失败";
+		MessageBox.Show(this, "视频解码播放异常: " + origErr + "\n\n可点击右下角【系统播放器打开】尝试外部播放。", "解码错误", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 	}
 
 	private void PlayTimer_Tick(object sender, EventArgs e)

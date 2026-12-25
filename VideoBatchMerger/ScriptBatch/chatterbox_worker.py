@@ -66,9 +66,20 @@ def split_script(text, maximum=165):
         if current:
             chunks.append(current)
             current = ""
-    if not chunks:
-        raise ValueError("文案为空")
-    return chunks
+    # Drop punctuation-only / non-spoken fragments (which trigger Chatterbox T3 0-token [1, 2, 0] crashes)
+    cleaned = [c.strip() for c in chunks if normalize(c)]
+    # Merge ultra-short orphan chunks (< 6 spoken chars) into an adjacent chunk so T3 never hits instant EOS
+    merged = []
+    for c in cleaned:
+        if merged and len(normalize(c)) < 6 and len(merged[-1]) + 1 + len(c) <= maximum + 40:
+            merged[-1] = merged[-1] + " " + c
+        elif merged and len(normalize(merged[-1])) < 6 and len(merged[-1]) + 1 + len(c) <= maximum + 40:
+            merged[-1] = merged[-1] + " " + c
+        else:
+            merged.append(c)
+    if not merged:
+        raise ValueError("文案为空或不含可朗读文字")
+    return merged
 
 
 def normalize(value):
@@ -218,17 +229,38 @@ def generate_aligned_part(request, chunk, number, count, output, reference, prog
     import torch
     temporary = output.parent / (output.stem + f"_part{number}.wav")
     rate = min(1.5, max(0.75, float(request.get("rate", 1.0))))
+    base_exag = min(1.5, max(0.0, float(request.get("exaggeration", .65))))
+    base_cfg = min(1.0, max(0.0, float(request.get("cfg", .35))))
     last_error = None
-    for attempt in range(3):
-        progress(f"本地配音 {number + 1}/{count}" + (f"（对齐重试 {attempt}）" if attempt else ""))
-        torch.manual_seed(int(request.get("seed", 42)) + number * 101 + attempt)
-        base_exag = min(1.5, max(0.0, float(request.get("exaggeration", .65))))
-        cur_exag = max(0.28, base_exag - 0.10 * attempt) if attempt > 0 else base_exag
-        with torch.inference_mode():
-            wav = _tts.generate(chunk, language_id=request.get("language", "pt"),
-                                audio_prompt_path=reference if number == 0 and attempt == 0 and reference else None,
-                                exaggeration=cur_exag,
-                                cfg_weight=min(1.0, max(0.0, float(request.get("cfg", .35))))).squeeze().cpu().numpy()
+    for attempt in range(4):
+        progress(f"本地配音 {number + 1}/{count}" + (f"（稳定重试 {attempt}）" if attempt else ""))
+        torch.manual_seed(int(request.get("seed", 42)) + number * 101 + attempt * 7919)
+        cur_exag = max(0.28, base_exag - 0.08 * attempt) if attempt > 0 else base_exag
+        cur_cfg = max(0.25, base_cfg) if attempt > 0 else base_cfg
+        cur_chunk = chunk
+        if attempt >= 2:
+            # On repeated empty-token retries, strip unusual decorative symbols that can trigger immediate EOS
+            sanitized = re.sub(r"[“”\"'()\[\]{}«»—–…*#@~`^|<>]+", " ", chunk)
+            sanitized = re.sub(r"\s+", " ", sanitized).strip()
+            if normalize(sanitized):
+                cur_chunk = sanitized
+        try:
+            with torch.inference_mode():
+                wav_tensor = _tts.generate(
+                    cur_chunk,
+                    language_id=request.get("language", "pt"),
+                    audio_prompt_path=None,
+                    exaggeration=cur_exag,
+                    cfg_weight=cur_cfg,
+                )
+            wav = wav_tensor.squeeze().cpu().numpy()
+            if wav.ndim == 0 or wav.size < max(240, int(_tts.sr * 0.04)):
+                raise RuntimeError("模型生成了空音频张量，正在自动换种子重试")
+        except Exception as gen_exc:
+            last_error = gen_exc
+            if "non-zero dimensions" in str(gen_exc) or "[1, 2, 0]" in str(gen_exc) or "空音频" in str(gen_exc):
+                last_error = ValueError("本地配音推理遇到空音频帧（[1, 2, 0]），请检查该条文案开头是否含异常符号或点击重试。")
+            continue
         with wave.open(str(temporary), "wb") as stream:
             stream.setnchannels(1)
             stream.setsampwidth(2)
@@ -301,6 +333,9 @@ def synthesize(request, root, progress):
     output.parent.mkdir(parents=True, exist_ok=True)
     chunks = split_script(text)
     _tts.conds = _default_conds
+    if reference:
+        base_exag = min(1.5, max(0.0, float(request.get("exaggeration", .65))))
+        _tts.prepare_conditionals(reference, exaggeration=base_exag)
     audio_parts = []
     words = []
     offset = 0.0

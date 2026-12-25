@@ -19,28 +19,35 @@ namespace VideoBatchMerger;
 
 internal sealed class MainForm : Form
 {
-	private static bool _isDarkMode = true;
+	private static bool _isDarkMode
+	{
+		get => UiAppearanceManager.IsDarkMode;
+		set => UiAppearanceManager.SetThemeMode(value ? UiThemeMode.DarkHd : UiThemeMode.LightClean, persist: false);
+	}
 	public static bool IsDarkMode
 	{
-		get => _isDarkMode;
-		set => _isDarkMode = value;
+		get => UiAppearanceManager.IsDarkMode;
+		set => UiAppearanceManager.SetThemeMode(value ? UiThemeMode.DarkHd : UiThemeMode.LightClean, persist: false);
 	}
 
-	private static Color CanvasColor => _isDarkMode ? Color.FromArgb(11, 19, 32) : Color.FromArgb(241, 245, 249);
-	private static Color SurfaceColor => _isDarkMode ? Color.FromArgb(19, 32, 55) : Color.FromArgb(255, 255, 255);
-	private static Color SurfaceAltColor => _isDarkMode ? Color.FromArgb(15, 26, 45) : Color.FromArgb(248, 250, 252);
-	private static Color InkColor => _isDarkMode ? Color.FromArgb(241, 245, 249) : Color.FromArgb(15, 23, 42);
-	private static Color MutedColor => _isDarkMode ? Color.FromArgb(148, 163, 184) : Color.FromArgb(100, 116, 139);
-	private static Color BorderColor => _isDarkMode ? Color.FromArgb(34, 53, 84) : Color.FromArgb(203, 213, 225);
-	private static Color AccentColor => Color.FromArgb(37, 99, 235);
-	private static Color AccentHoverColor => Color.FromArgb(59, 130, 246);
-	private static Color HeaderColor => _isDarkMode ? Color.FromArgb(15, 26, 45) : Color.FromArgb(255, 255, 255);
-	private static Color SplitterColor => _isDarkMode ? Color.FromArgb(11, 19, 32) : Color.FromArgb(226, 232, 240);
-	private static Color InputBgColor => _isDarkMode ? Color.FromArgb(13, 24, 41) : Color.FromArgb(248, 250, 252);
+	private static Color CanvasColor => UiAppearanceManager.Palette.CanvasBg;
+	private static Color SurfaceColor => UiAppearanceManager.Palette.CardBg;
+	private static Color SurfaceAltColor => UiAppearanceManager.Palette.PanelBg;
+	private static Color InkColor => UiAppearanceManager.Palette.TextPrimary;
+	private static Color MutedColor => UiAppearanceManager.Palette.TextMuted;
+	private static Color BorderColor => UiAppearanceManager.Palette.Border;
+	private static Color AccentColor => UiAppearanceManager.Palette.AccentPrimary;
+	private static Color AccentHoverColor => UiAppearanceManager.Palette.AccentHover;
+	private static Color HeaderColor => UiAppearanceManager.Palette.HeaderBg;
+	private static Color SplitterColor => UiAppearanceManager.Palette.SplitterBg;
+	private static Color InputBgColor => UiAppearanceManager.Palette.InputBg;
 
+	private TableLayoutPanel _mainRootTable;
 	private Panel _bottomNavBar;
 	private Panel _bottomNavLine;
-	public const string CurrentAppVersion = "10.0.4";
+	private Action _centerNavButtonsAction;
+	private Action _refreshSplitScreenModeBarAction;
+	public const string CurrentAppVersion = "10.1.0";
 
 	public const int WorkspaceMerge = 0;
 	public const int WorkspaceSplit = 1;
@@ -61,6 +68,7 @@ internal sealed class MainForm : Form
 	private VideoBatchMerger.ScriptBatch.TextToSpeechStudioPanel _ttsStudioPanel;
 	private Button _checkUpdateButton;
 	private Button _themeToggleButton = null;
+	private Button _fontScaleButton = null;
 	private readonly List<Button> _navButtons = new List<Button>();
 	private readonly Dictionary<Button, int> _navButtonTabs = new Dictionary<Button, int>();
 	private Panel _cutEditVideoHostPanel;
@@ -1109,6 +1117,8 @@ internal sealed class MainForm : Form
 	private Button _splitScreenBorderRegionsButton;
 
 	private NumericUpDown _splitScreenBorderWidth;
+	private TrackBar _splitScreenFeatherTrack;
+	private Label _splitScreenFeatherLabel;
 
 	private Button _splitScreenBorderColorButton;
 
@@ -1198,6 +1208,7 @@ internal sealed class MainForm : Form
 
 	public MainForm()
 	{
+		UiAppearanceManager.EnsureLoaded();
 		InitCutEditTracks();
 		Text = $"VideoBatchStudio V{CurrentAppVersion}";
 		base.StartPosition = FormStartPosition.CenterScreen;
@@ -1268,6 +1279,7 @@ internal sealed class MainForm : Form
 	private void BuildInterface()
 	{
 		TableLayoutPanel tableLayoutPanel = new TableLayoutPanel();
+		_mainRootTable = tableLayoutPanel;
 		tableLayoutPanel.Dock = DockStyle.Fill;
 		tableLayoutPanel.ColumnCount = 1;
 		tableLayoutPanel.RowCount = 2;
@@ -1317,34 +1329,67 @@ internal sealed class MainForm : Form
 		navRight.AutoSize = false;
 		navRight.WrapContents = false;
 		navRight.FlowDirection = FlowDirection.LeftToRight;
-		navRight.Padding = new Padding(0, 11, 14, 11);
+		navRight.Padding = new Padding(0, 10, 12, 10);
 		navRight.Margin = new Padding(0);
 
-		_checkUpdateButton = MakeButton("🔔 检查更新", 80);
-		_checkUpdateButton.Height = 28;
-		_checkUpdateButton.Font = new Font(Font.FontFamily, 8.25f);
-		_checkUpdateButton.Margin = new Padding(0);
+		ToolTip navToolTip = new ToolTip();
+
+		_themeToggleButton = MakeButton(UiAppearanceManager.Palette.ButtonLabel, 82);
+		_themeToggleButton.Height = 30;
+		_themeToggleButton.Tag = "accent";
+		_themeToggleButton.Font = new Font("Microsoft YaHei UI", 8.8f, FontStyle.Bold);
+		_themeToggleButton.Margin = new Padding(0);
+		_themeToggleButton.Click += delegate
+		{
+			UiAppearanceManager.CycleThemeMode();
+			ApplyThemeToWholeApp();
+		};
+		navToolTip.SetToolTip(_themeToggleButton, "一键切换外观主题：🌙 深色高清 / ☀️ 清爽浅白 / 🌿 护眼豆沙绿（自动记忆，下次打开保持一致）");
+		navRight.Controls.Add(_themeToggleButton);
+
+		_fontScaleButton = MakeButton(UiAppearanceManager.FontScaleButtonLabel, 74);
+		_fontScaleButton.Height = 30;
+		_fontScaleButton.Tag = "accent";
+		_fontScaleButton.Font = new Font("Microsoft YaHei UI", 8.8f, FontStyle.Bold);
+		_fontScaleButton.Margin = new Padding(4, 0, 0, 0);
+		_fontScaleButton.Click += delegate
+		{
+			UiAppearanceManager.CycleFontScaleLevel();
+			ApplyThemeToWholeApp();
+		};
+		navToolTip.SetToolTip(_fontScaleButton, "一键切换界面字号：Aa 标准 / Aa 舒适大字(+15%) / Aa 超大关怀(+30%)（自动记忆）");
+		navRight.Controls.Add(_fontScaleButton);
+
+		_checkUpdateButton = MakeButton("更新", 52);
+		_checkUpdateButton.Height = 30;
+		_checkUpdateButton.Font = new Font("Microsoft YaHei UI", 8.6f);
+		_checkUpdateButton.Margin = new Padding(4, 0, 0, 0);
 		_checkUpdateButton.Click += delegate
 		{
 			UpdateChecker.CheckForUpdatesAsync(this, CurrentAppVersion, isManual: true);
 		};
-		ToolTip updateTip = new ToolTip();
-		updateTip.SetToolTip(_checkUpdateButton, "检查最新版本与团队功能更新");
+		navToolTip.SetToolTip(_checkUpdateButton, "检查最新版本与团队功能更新");
 		navRight.Controls.Add(_checkUpdateButton);
-		Button componentsButton = MakeButton("组件 / 模型", 86);
-		componentsButton.Height = 28;
-		componentsButton.Font = new Font(Font.FontFamily, 8.25f);
+
+		Button componentsButton = MakeButton("组件", 52);
+		componentsButton.Height = 30;
+		componentsButton.Font = new Font("Microsoft YaHei UI", 8.6f);
 		componentsButton.Margin = new Padding(4, 0, 0, 0);
 		componentsButton.Click += delegate
 		{
-			using (var setup = new Components.ComponentSetupForm()) setup.ShowDialog(this);
+			using (var setup = new Components.ComponentSetupForm())
+			{
+				UiAppearanceManager.ApplyToForm(setup);
+				setup.ShowDialog(this);
+			}
 		};
+		navToolTip.SetToolTip(componentsButton, "查看与安装 FFmpeg / yt-dlp / Whisper 等组件与模型");
 		navRight.Controls.Add(componentsButton);
-		navRight.Width = navRight.PreferredSize.Width;
+		navRight.Width = 280;
 		_bottomNavBar.Controls.Add(navRight);
 
 		FlowLayoutPanel navCenter = new FlowLayoutPanel();
-		navCenter.AutoSize = true;
+		navCenter.AutoSize = false;
 		navCenter.FlowDirection = FlowDirection.LeftToRight;
 		navCenter.WrapContents = false;
 		navCenter.Padding = new Padding(0, 7, 0, 7);
@@ -1391,32 +1436,93 @@ internal sealed class MainForm : Form
 			int navH = _bottomNavBar.ClientSize.Height;
 			if (navW <= 0 || navH <= 0) return;
 
-			navRight.Width = navRight.PreferredSize.Width;
+			float scale = UiAppearanceManager.FontScaleFactor;
+			int utilBtnH = (int)Math.Round(30 * Math.Min(1.22f, scale));
+			int navBtnH = (int)Math.Round(34 * Math.Min(1.25f, scale));
+			float navFontPt = UiAppearanceManager.ScaleFontSize(9.0f, 9.0f);
+			float utilFontPt = UiAppearanceManager.ScaleFontSize(8.6f, 8.6f);
+
+			if (_themeToggleButton != null)
+			{
+				_themeToggleButton.Height = utilBtnH;
+				_themeToggleButton.Font = UiAppearanceManager.GetCachedFont("Microsoft YaHei UI", utilFontPt, FontStyle.Bold);
+				_themeToggleButton.Width = Math.Max(74, TextRenderer.MeasureText(_themeToggleButton.Text, _themeToggleButton.Font).Width + 14);
+			}
+			if (_fontScaleButton != null)
+			{
+				_fontScaleButton.Height = utilBtnH;
+				_fontScaleButton.Font = UiAppearanceManager.GetCachedFont("Microsoft YaHei UI", utilFontPt, FontStyle.Bold);
+				_fontScaleButton.Width = Math.Max(68, TextRenderer.MeasureText(_fontScaleButton.Text, _fontScaleButton.Font).Width + 14);
+			}
+			if (_checkUpdateButton != null)
+			{
+				_checkUpdateButton.Height = utilBtnH;
+				_checkUpdateButton.Font = UiAppearanceManager.GetCachedFont("Microsoft YaHei UI", utilFontPt, FontStyle.Regular);
+				_checkUpdateButton.Width = Math.Max(46, TextRenderer.MeasureText(_checkUpdateButton.Text, _checkUpdateButton.Font).Width + 12);
+			}
+			if (componentsButton != null)
+			{
+				componentsButton.Height = utilBtnH;
+				componentsButton.Font = UiAppearanceManager.GetCachedFont("Microsoft YaHei UI", utilFontPt, FontStyle.Regular);
+				componentsButton.Width = Math.Max(46, TextRenderer.MeasureText(componentsButton.Text, componentsButton.Font).Width + 12);
+			}
+
+			int padTop = Math.Max(4, (navH - utilBtnH) / 2);
+			navRight.Padding = new Padding(6, padTop, 10, padTop);
+			int calcRightW = navRight.Padding.Horizontal + 4;
+			foreach (Control rc in navRight.Controls)
+			{
+				if (rc.Visible) calcRightW += rc.Width + rc.Margin.Horizontal;
+			}
+			navRight.Width = calcRightW;
 			int rightWidth = navRight.Width;
 
-			// 自适应宽度防溢出保护：当可用空间紧凑时，平滑微调按钮宽度，确保全部 10 个板块按钮完整显示绝不遮挡
-			int availForCenter = navW - rightWidth - 16;
+			// 自适应宽度防溢出保护：当单按钮空间紧凑时自动去掉前缀图标只留清晰纯汉字，保证 12 个菜单文字完整不截断
+			int availForCenter = navW - rightWidth - 18;
 			int btnCount = _navButtons.Count;
 			if (availForCenter > 200 && btnCount > 0)
 			{
-				int maxAllowedBtnW = Math.Max(66, (availForCenter - 24) / btnCount - 4);
-				int targetBtnW = Math.Min(94, maxAllowedBtnW);
+				int maxAllowedBtnW = Math.Max(60, (availForCenter - 32) / btnCount - 4);
+				Font nf = UiAppearanceManager.GetCachedFont("Microsoft YaHei UI", navFontPt, FontStyle.Regular);
+				int sampleFullW = TextRenderer.MeasureText("📥 视频下载", nf).Width + 14;
+				bool compactLabels = maxAllowedBtnW < sampleFullW;
+				int idealBtnW = Math.Max(68, compactLabels ? (TextRenderer.MeasureText("视频下载", nf).Width + 14) : sampleFullW);
+				int targetBtnW = Math.Min(idealBtnW, maxAllowedBtnW);
 				foreach (var btn in _navButtons)
 				{
+					string fullText = btn.AccessibleDescription;
+					if (string.IsNullOrEmpty(fullText))
+					{
+						fullText = btn.Text;
+						btn.AccessibleDescription = fullText;
+					}
+					int spIdx = fullText.IndexOf(' ');
+					string shortText = spIdx > 0 ? fullText.Substring(spIdx + 1).Trim() : fullText;
+					string desired = compactLabels ? shortText : fullText;
+					if (btn.Text != desired) btn.Text = desired;
+					btn.Font = nf;
+					if (btn.Height != navBtnH) btn.Height = navBtnH;
 					if (btn.Width != targetBtnW) btn.Width = targetBtnW;
 				}
 			}
 
-			int centerWidth = navCenter.PreferredSize.Width;
-			int idealX = (navW - centerWidth) / 2;
+			int centerWidth = 2;
+			foreach (Control cc in navCenter.Controls)
+			{
+				if (cc.Visible) centerWidth += cc.Width + cc.Margin.Horizontal;
+			}
+			int centerHeight = navBtnH + 14;
+			navCenter.Padding = new Padding(0, 7, 0, 7);
+			navCenter.Size = new Size(centerWidth, centerHeight);
+			int idealX = (navW - rightWidth - centerWidth) / 2;
 			int maxX = Math.Max(4, navW - rightWidth - centerWidth - 6);
 			int finalX = Math.Max(4, Math.Min(idealX, maxX));
-			int finalY = Math.Max(0, (navH - navCenter.PreferredSize.Height) / 2);
+			int finalY = Math.Max(0, (navH - centerHeight) / 2);
 
 			navCenter.Location = new Point(finalX, finalY);
-			navCenter.BringToFront();
 			navRight.BringToFront();
 		}
+		_centerNavButtonsAction = CenterNavButtons;
 
 		_bottomNavBar.Resize += delegate
 		{
@@ -1438,9 +1544,9 @@ internal sealed class MainForm : Form
 
 	private Button MakeNavButton(string text, int tabIndex)
 	{
-		Button btn = MakeButton(text, 92);
-		btn.Height = 33;
-		btn.Font = new Font(Font.FontFamily, 8.5f);
+		Button btn = MakeButton(text, 96);
+		btn.Height = 34;
+		btn.Font = new Font("Microsoft YaHei UI", 9.0f);
 		btn.Margin = new Padding(0, 0, 4, 0);
 		btn.Tag = (tabIndex == (_tabs?.SelectedIndex ?? 0)) ? "nav-active" : "nav";
 		btn.Click += delegate
@@ -16292,7 +16398,101 @@ internal sealed class MainForm : Form
 			Padding = new Padding(0)
 		};
 		splitScreenMainSplitter.Panel2.Controls.Add(splitScreenBottomScrollHost);
-		tabPage2.Controls.Add(splitScreenMainSplitter);
+		var splitScreenLegacyHost = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(245, 247, 250) };
+		splitScreenLegacyHost.Controls.Add(splitScreenMainSplitter);
+		var splitScreenBatchHost = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(13, 17, 28), Visible = false };
+		SplitScreenBatch.SplitScreenBatchStudioPanel splitScreenBatchPanel = null;
+
+		var splitScreenModeBar = new Panel { Dock = DockStyle.Top, Height = 40, BackColor = Color.FromArgb(16, 22, 38), Padding = new Padding(10, 6, 10, 4) };
+		var splitScreenModeLine = new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = Color.FromArgb(40, 55, 84) };
+		splitScreenModeBar.Controls.Add(splitScreenModeLine);
+		Button MakeSplitModeButton(string text, int x, int w)
+		{
+			var b = new Button
+			{
+				Text = text,
+				Location = new Point(x, 5),
+				Size = new Size(w, 28),
+				FlatStyle = FlatStyle.Flat,
+				Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold),
+				Cursor = Cursors.Hand
+			};
+			b.FlatAppearance.BorderSize = 0;
+			return b;
+		}
+		var splitModeBatchBtn = MakeSplitModeButton("☁ 谷歌表格批量模式", 10, 176);
+		var splitModeLocalBtn = MakeSplitModeButton("≡ 本机手动模式", 194, 150);
+		var splitModeHint = new Label
+		{
+			Text = "表格拉任务 → 云盘预下载 → 逐条可视化构图微调 → 批量合成并回填",
+			Location = new Point(360, 11),
+			AutoSize = true,
+			ForeColor = Color.FromArgb(148, 163, 184),
+			Font = new Font("Microsoft YaHei UI", 8.4f)
+		};
+		splitScreenModeBar.Controls.Add(splitModeBatchBtn);
+		splitScreenModeBar.Controls.Add(splitModeLocalBtn);
+		splitScreenModeBar.Controls.Add(splitModeHint);
+
+		bool isBatchModeActive = false;
+		void StyleSplitScreenModeBar()
+		{
+			var pal = UiAppearanceManager.Palette;
+			splitScreenModeBar.BackColor = pal.HeaderBg;
+			splitScreenModeLine.BackColor = pal.Border;
+			splitScreenBatchHost.BackColor = pal.CanvasBg;
+			splitScreenLegacyHost.BackColor = pal.CanvasBg;
+			float btnPt = UiAppearanceManager.ScaleFontSize(9.0f, 9.0f);
+			Font mf = UiAppearanceManager.GetCachedFont("Microsoft YaHei UI", btnPt, FontStyle.Bold);
+			splitModeBatchBtn.Font = mf;
+			splitModeLocalBtn.Font = mf;
+			splitModeBatchBtn.Width = Math.Max(176, TextRenderer.MeasureText(splitModeBatchBtn.Text, mf).Width + 26);
+			splitModeLocalBtn.Width = Math.Max(150, TextRenderer.MeasureText(splitModeLocalBtn.Text, mf).Width + 26);
+			splitModeLocalBtn.Left = splitModeBatchBtn.Right + 8;
+			splitModeHint.Left = splitModeLocalBtn.Right + 16;
+			splitModeHint.Font = UiAppearanceManager.GetCachedFont("Microsoft YaHei UI", UiAppearanceManager.ScaleFontSize(8.6f, 8.6f), FontStyle.Regular);
+			splitModeHint.ForeColor = pal.TextMuted;
+
+			splitModeBatchBtn.BackColor = isBatchModeActive ? pal.AccentPrimary : pal.BtnNeutralTop;
+			splitModeBatchBtn.ForeColor = isBatchModeActive ? Color.White : pal.BtnNeutralText;
+			splitModeBatchBtn.FlatAppearance.BorderSize = isBatchModeActive ? 0 : 1;
+			splitModeBatchBtn.FlatAppearance.BorderColor = pal.BtnNeutralBorder;
+
+			splitModeLocalBtn.BackColor = !isBatchModeActive ? pal.AccentPrimary : pal.BtnNeutralTop;
+			splitModeLocalBtn.ForeColor = !isBatchModeActive ? Color.White : pal.BtnNeutralText;
+			splitModeLocalBtn.FlatAppearance.BorderSize = !isBatchModeActive ? 0 : 1;
+			splitModeLocalBtn.FlatAppearance.BorderColor = pal.BtnNeutralBorder;
+		}
+		_refreshSplitScreenModeBarAction = StyleSplitScreenModeBar;
+
+		void ApplySplitScreenMode(bool batchMode)
+		{
+			isBatchModeActive = batchMode;
+			if (batchMode && splitScreenBatchPanel == null)
+			{
+				splitScreenBatchPanel = new SplitScreenBatch.SplitScreenBatchStudioPanel();
+				splitScreenBatchHost.Controls.Add(splitScreenBatchPanel);
+				splitScreenBatchPanel.RefreshAppearance();
+			}
+			splitScreenBatchHost.Visible = batchMode;
+			splitScreenLegacyHost.Visible = !batchMode;
+			StyleSplitScreenModeBar();
+			splitModeHint.Visible = batchMode;
+			if (batchMode) splitScreenBatchPanel?.OnActivated();
+			else if (IsHandleCreated) BeginInvoke((Action)delegate { LayoutSplitScreenPreview(_splitScreenPreviewHost); });
+			var sbs = SplitScreenBatch.SplitScreenBatchSettings.Load();
+			sbs.ActiveMode = batchMode ? 0 : 1;
+			sbs.Save();
+		}
+		splitModeBatchBtn.Click += (_, _) => ApplySplitScreenMode(true);
+		splitModeLocalBtn.Click += (_, _) => ApplySplitScreenMode(false);
+
+		tabPage2.Controls.Add(splitScreenLegacyHost);
+		tabPage2.Controls.Add(splitScreenBatchHost);
+		tabPage2.Controls.Add(splitScreenModeBar);
+		bool startInBatchMode = SplitScreenBatch.SplitScreenBatchSettings.Load().ActiveMode == 0;
+		tabPage2.HandleCreated += (_, _) => { };
+		ApplySplitScreenMode(startInBatchMode);
 		GroupBox groupBox = new GroupBox();
 		groupBox.Text = "① 选择拼屏模板";
 		groupBox.Dock = DockStyle.Fill;
@@ -16379,10 +16579,10 @@ internal sealed class MainForm : Form
 		splitScreenPreviewBar.Controls.Add(_splitScreenPreviewDuration);
 		splitScreenPreviewBar.Controls.Add(_splitScreenPlayPreviewButton);
 
-		panel2.Controls.Add(previewSurface);
-		panel2.Controls.Add(splitScreenPreviewBar);
 		panel2.Controls.Add(value);
-		previewSurface.SendToBack();
+		panel2.Controls.Add(splitScreenPreviewBar);
+		panel2.Controls.Add(previewSurface);
+		previewSurface.BringToFront();
 		previewSurface.Resize += delegate
 		{
 			LayoutSplitScreenPreview(previewSurface);
@@ -16699,6 +16899,37 @@ internal sealed class MainForm : Form
 		_splitScreenRestoreRegionsButton = MakeButton("恢复全部区域", 110);
 		_splitScreenRestoreRegionsButton.Location = new Point(848, 49);
 		settings.Controls.Add(_splitScreenRestoreRegionsButton);
+		_splitScreenFeatherLabel = MakeLabel("接缝羽化融合: 0 px (关闭)", 972, 43);
+		_splitScreenFeatherLabel.Width = 260;
+		settings.Controls.Add(_splitScreenFeatherLabel);
+		_splitScreenFeatherTrack = new TrackBar
+		{
+			Location = new Point(968, 62),
+			Size = new Size(220, 24),
+			Minimum = 0,
+			Maximum = 80,
+			TickFrequency = 10,
+			SmallChange = 2,
+			LargeChange = 10,
+			TickStyle = TickStyle.None,
+			Value = 0
+		};
+		_splitScreenFeatherTrack.ValueChanged += delegate
+		{
+			int fv = _splitScreenFeatherTrack.Value;
+			if (_splitScreenFeatherLabel != null)
+			{
+				_splitScreenFeatherLabel.Text = fv <= 0
+					? "接缝羽化融合: 0 px (关闭)"
+					: $"接缝羽化融合: {fv} px (柔和无缝过渡)";
+			}
+			RefreshSplitScreenPreview();
+			if (!_loadingSplitScreenRegionControls)
+			{
+				SaveUserSettings();
+			}
+		};
+		settings.Controls.Add(_splitScreenFeatherTrack);
 		settings.Controls.Add(MakeLabel("所选小窗", 18, 94));
 		_splitScreenPipShape = new ComboBox
 		{
@@ -18425,6 +18656,7 @@ internal sealed class MainForm : Form
 		_splitScreenAssignmentMode.SelectedIndex = 0;
 		_splitScreenBorderPreset.SelectedIndex = 1;
 		_splitScreenBorderScope.SelectedIndex = 1;
+		if (_splitScreenFeatherTrack != null) _splitScreenFeatherTrack.Value = 0;
 		_splitScreenPipShape.SelectedIndex = 0;
 		_splitScreenPipAspect.SelectedIndex = 0;
 		_splitScreenPipPosition.SelectedIndex = 8;
@@ -18580,7 +18812,7 @@ internal sealed class MainForm : Form
 			return RectangleF.Empty;
 		}
 		Size splitScreenCanvasSize = GetSplitScreenCanvasSize();
-		int pad = 16;
+		int pad = 18;
 		int w = Math.Max(20, _splitScreenPreview.ClientSize.Width - pad * 2);
 		int h = Math.Max(20, _splitScreenPreview.ClientSize.Height - pad * 2);
 		RectangleF bounds = new RectangleF(pad, pad, w, h);
@@ -18626,18 +18858,27 @@ internal sealed class MainForm : Form
 			{
 				graphics.FillRectangle(brush2, splitScreenPreviewCanvas);
 			}
+			using (Pen canvasEdge = new Pen(Color.FromArgb(95, 148, 163, 184), 1.5f))
+			{
+				graphics.DrawRectangle(canvasEdge, splitScreenPreviewCanvas.X - 1f, splitScreenPreviewCanvas.Y - 1f, splitScreenPreviewCanvas.Width + 2f, splitScreenPreviewCanvas.Height + 2f);
+			}
 			RectangleF[] splitScreenNormalizedRects = GetSplitScreenNormalizedRects(_activeSplitScreenLayout);
 			bool[] activeSplitScreenEnabledRegions = GetActiveSplitScreenEnabledRegions();
 			SplitScreenRegionSettings[] activeSplitScreenRegionSettings = GetActiveSplitScreenRegionSettings();
 			int activeSplitScreenMainRegion = GetActiveSplitScreenMainRegion();
+			int rawFeatherPx = _splitScreenFeatherTrack?.Value ?? 0;
+			int canvasPxW = Math.Max(16, (int)Math.Round(splitScreenPreviewCanvas.Width));
+			int canvasPxH = Math.Max(16, (int)Math.Round(splitScreenPreviewCanvas.Height));
+			float previewScale = splitScreenPreviewCanvas.Width / Math.Max(1f, GetSplitScreenCanvasSize().Width);
+			int scaledFeather = rawFeatherPx > 0 ? Math.Max(2, (int)Math.Round(rawFeatherPx * previewScale)) : 0;
 			for (int i = 0; i < splitScreenNormalizedRects.Length; i++)
 			{
 				RectangleF rectangleF = NormalizedToRectangle(splitScreenNormalizedRects[i], splitScreenPreviewCanvas);
-				int borderWidth = activeSplitScreenRegionSettings[i].BorderWidth;
+				int borderWidth = scaledFeather > 0 ? 0 : activeSplitScreenRegionSettings[i].BorderWidth;
 				Color borderColor = activeSplitScreenRegionSettings[i].BorderColor;
 				float val = (float)borderWidth * splitScreenPreviewCanvas.Width / Math.Max(1f, GetSplitScreenCanvasSize().Width);
 				val = Math.Max((borderWidth > 0) ? 1f : 0f, val);
-				bool flag = IsSplitScreenBorderRegion(i);
+				bool flag = IsSplitScreenBorderRegion(i) && scaledFeather == 0;
 				RectangleF rectangleF2 = rectangleF;
 				if (flag && (!_activeSplitScreenLayout.PictureInPicture || i > 0))
 				{
@@ -18650,6 +18891,9 @@ internal sealed class MainForm : Form
 				string splitScreenPreviewPath = GetSplitScreenPreviewPath(i);
 				Image cachedSplitScreenPreview = GetCachedSplitScreenPreview(splitScreenPreviewPath);
 				bool flag2 = _activeSplitScreenLayout.PictureInPicture && i > 0;
+				var seamPlan = scaledFeather > 0
+					? SplitScreenBatch.SplitScreenBatchRenderEngine.ComputeSeamOverlapPlan(splitScreenNormalizedRects, _activeSplitScreenLayout.PictureInPicture, i, canvasPxW, canvasPxH, scaledFeather)
+					: null;
 				GraphicsState gstate = graphics.Save();
 				GraphicsPath graphicsPath = null;
 				if (flag2)
@@ -18672,7 +18916,35 @@ internal sealed class MainForm : Form
 				}
 				else if (cachedSplitScreenPreview != null)
 				{
-					DrawImageCover(graphics, cachedSplitScreenPreview, rectangleF2, GetSplitScreenVideoViewSettings(i, splitScreenPreviewPath));
+					if (seamPlan != null && seamPlan.ExpandedRect.Width >= 4 && seamPlan.ExpandedRect.Height >= 4)
+					{
+						var expRect = new RectangleF(
+							splitScreenPreviewCanvas.X + seamPlan.ExpandedRect.X,
+							splitScreenPreviewCanvas.Y + seamPlan.ExpandedRect.Y,
+							seamPlan.ExpandedRect.Width,
+							seamPlan.ExpandedRect.Height);
+						if (seamPlan.HasAnyFeather)
+						{
+							using var cellBmp = new Bitmap(seamPlan.ExpandedRect.Width, seamPlan.ExpandedRect.Height, PixelFormat.Format32bppArgb);
+							using (var cg = Graphics.FromImage(cellBmp))
+							{
+								cg.SmoothingMode = SmoothingMode.AntiAlias;
+								cg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+								cg.Clear(Color.Transparent);
+								DrawImageCover(cg, cachedSplitScreenPreview, new RectangleF(0f, 0f, cellBmp.Width, cellBmp.Height), GetSplitScreenVideoViewSettings(i, splitScreenPreviewPath));
+							}
+							SplitScreenBatch.SplitScreenBatchRenderEngine.ApplyFeatherAlphaToBitmap(cellBmp, seamPlan);
+							graphics.DrawImage(cellBmp, expRect.X, expRect.Y, expRect.Width, expRect.Height);
+						}
+						else
+						{
+							DrawImageCover(graphics, cachedSplitScreenPreview, expRect, GetSplitScreenVideoViewSettings(i, splitScreenPreviewPath));
+						}
+					}
+					else
+					{
+						DrawImageCover(graphics, cachedSplitScreenPreview, rectangleF2, GetSplitScreenVideoViewSettings(i, splitScreenPreviewPath));
+					}
 				}
 				else
 				{
@@ -19006,6 +19278,7 @@ internal sealed class MainForm : Form
 		splitScreenRenderPlan.RandomAssignment = _splitScreenAssignmentMode.SelectedIndex == 1;
 		splitScreenRenderPlan.AudioRegion = ((selectedIndex >= 0 && selectedIndex < _activeSplitScreenLayout.RegionCount) ? selectedIndex : (-1));
 		splitScreenRenderPlan.BorderWidth = decimal.ToInt32(_splitScreenBorderWidth.Value);
+		splitScreenRenderPlan.FeatherWidthPx = _splitScreenFeatherTrack?.Value ?? 0;
 		splitScreenRenderPlan.BorderColor = _splitScreenBorderColor;
 		splitScreenRenderPlan.PipShape = Convert.ToString(_splitScreenPipShape.SelectedItem, CultureInfo.InvariantCulture);
 		splitScreenRenderPlan.PipAspect = Convert.ToString(_splitScreenPipAspect.SelectedItem, CultureInfo.InvariantCulture);
@@ -19035,6 +19308,7 @@ internal sealed class MainForm : Form
 		splitScreenRenderPlan.RandomAssignment = source.RandomAssignment;
 		splitScreenRenderPlan.AudioRegion = source.AudioRegion;
 		splitScreenRenderPlan.BorderWidth = source.BorderWidth;
+		splitScreenRenderPlan.FeatherWidthPx = source.FeatherWidthPx;
 		splitScreenRenderPlan.BorderColor = source.BorderColor;
 		splitScreenRenderPlan.PipShape = source.PipShape;
 		splitScreenRenderPlan.PipAspect = source.PipAspect;
@@ -19611,11 +19885,23 @@ internal sealed class MainForm : Form
 			}
 			int[] array2 = Enumerable.Repeat(-1, sources.Length).ToArray();
 			int[] array3 = Enumerable.Repeat(-1, sources.Length).ToArray();
+			int featherPx = Math.Max(0, Math.Min(80, plan.FeatherWidthPx));
+			bool useSeamFeather = featherPx >= 2;
+			var seamPlans = new SplitScreenBatch.SeamOverlapPlan[normalizedRects.Length];
 			List<Rectangle> list = new List<Rectangle>();
 			for (int j = 0; j < normalizedRects.Length; j++)
 			{
-				SplitScreenRegionSettings splitScreenRegionSettings = ((plan.RegionSettings != null && j < plan.RegionSettings.Length) ? plan.RegionSettings[j] : new SplitScreenRegionSettings());
-				list.Add(ToSplitScreenPixelRectangle(normalizedRects[j], plan.Width, plan.Height, (plan.BorderRegions != null && j < plan.BorderRegions.Length && plan.BorderRegions[j]) ? splitScreenRegionSettings.BorderWidth : 0));
+				if (useSeamFeather)
+				{
+					seamPlans[j] = SplitScreenBatch.SplitScreenBatchRenderEngine.ComputeSeamOverlapPlan(
+						normalizedRects, plan.Layout.PictureInPicture, j, plan.Width, plan.Height, featherPx);
+					list.Add(seamPlans[j].ExpandedRect);
+				}
+				else
+				{
+					SplitScreenRegionSettings splitScreenRegionSettings = ((plan.RegionSettings != null && j < plan.RegionSettings.Length) ? plan.RegionSettings[j] : new SplitScreenRegionSettings());
+					list.Add(ToSplitScreenPixelRectangle(normalizedRects[j], plan.Width, plan.Height, (plan.BorderRegions != null && j < plan.BorderRegions.Length && plan.BorderRegions[j]) ? splitScreenRegionSettings.BorderWidth : 0));
+				}
 			}
 			if (plan.Layout.PictureInPicture)
 			{
@@ -19624,12 +19910,25 @@ internal sealed class MainForm : Form
 					if (array[k] >= 0)
 					{
 						SplitScreenRegionSettings splitScreenRegionSettings2 = ((plan.RegionSettings != null && k < plan.RegionSettings.Length) ? plan.RegionSettings[k] : new SplitScreenRegionSettings());
-						int borderWidth = ((plan.BorderRegions != null && k < plan.BorderRegions.Length && plan.BorderRegions[k]) ? splitScreenRegionSettings2.BorderWidth : 0);
-						CreateSplitScreenPipAssets(text, k, list[k].Width, list[k].Height, splitScreenRegionSettings2.PipShape, borderWidth, splitScreenRegionSettings2.BorderColor, out var maskPath, out var borderPath);
+						int borderWidth = (!useSeamFeather && plan.BorderRegions != null && k < plan.BorderRegions.Length && plan.BorderRegions[k]) ? splitScreenRegionSettings2.BorderWidth : 0;
+						CreateSplitScreenPipAssets(text, k, list[k].Width, list[k].Height, splitScreenRegionSettings2.PipShape, borderWidth, splitScreenRegionSettings2.BorderColor, out var maskPath, out var borderPath, useSeamFeather ? featherPx : 0);
 						array2[k] = num++;
 						stringBuilder.Append("-loop 1 -framerate 30 -i ").Append(QuoteArg(maskPath)).Append(" ");
 						array3[k] = num++;
 						stringBuilder.Append("-loop 1 -framerate 30 -i ").Append(QuoteArg(borderPath)).Append(" ");
+					}
+				}
+			}
+			else if (useSeamFeather)
+			{
+				for (int k = 0; k < list.Count; k++)
+				{
+					if (array[k] >= 0 && seamPlans[k] != null && seamPlans[k].HasAnyFeather)
+					{
+						string maskPath = Path.Combine(text, "seam_mask_" + k + ".png");
+						SplitScreenBatch.SplitScreenBatchRenderEngine.GenerateFeatherMaskPng(maskPath, seamPlans[k]);
+						array2[k] = num++;
+						stringBuilder.Append("-loop 1 -framerate 30 -i ").Append(QuoteArg(maskPath)).Append(" ");
 					}
 				}
 			}
@@ -19646,7 +19945,8 @@ internal sealed class MainForm : Form
 					int num4 = MakeEven(Math.Max(rectangle.Height, (int)Math.Ceiling((double)rectangle.Height * num2)));
 					string text3 = "(in_w-out_w)*" + FfmpegNumber((double)(splitScreenVideoViewSettings.CropXPercent + 100) / 200.0);
 					string text4 = "(in_h-out_h)*" + FfmpegNumber((double)(splitScreenVideoViewSettings.CropYPercent + 100) / 200.0);
-					list2.Add("[" + array[l] + ":v:0]fps=30,scale=" + num3 + ":" + num4 + ":force_original_aspect_ratio=increase:flags=lanczos,crop=" + rectangle.Width + ":" + rectangle.Height + ":" + text3 + ":" + text4 + ",setsar=1,trim=duration=" + text2 + ",setpts=PTS-STARTPTS,format=" + ((plan.Layout.PictureInPicture && l > 0) ? "rgb24" : "yuv420p") + "[sv" + l + "]");
+					bool needsAlphaFmt = (plan.Layout.PictureInPicture && l > 0) || (!plan.Layout.PictureInPicture && array2[l] >= 0);
+					list2.Add("[" + array[l] + ":v:0]fps=30,scale=" + num3 + ":" + num4 + ":force_original_aspect_ratio=increase:flags=lanczos,crop=" + rectangle.Width + ":" + rectangle.Height + ":" + text3 + ":" + text4 + ",setsar=1,trim=duration=" + text2 + ",setpts=PTS-STARTPTS,format=" + (needsAlphaFmt ? "rgb24" : "yuv420p") + "[sv" + l + "]");
 				}
 			}
 			string text5;
@@ -19690,22 +19990,36 @@ internal sealed class MainForm : Form
 					{
 						Rectangle rectangle3 = list[n];
 						string text11 = "ov" + n;
-						list2.Add("[" + text5 + "][sv" + n + "]overlay=x=" + rectangle3.X + ":y=" + rectangle3.Y + ":shortest=0:eof_action=repeat[" + text11 + "]");
+						if (array2[n] >= 0)
+						{
+							string fm = "fm" + n;
+							string fv = "fv" + n;
+							list2.Add("[" + array2[n] + ":v:0]scale=" + rectangle3.Width + ":" + rectangle3.Height + ",format=gray[" + fm + "]");
+							list2.Add("[sv" + n + "][" + fm + "]alphamerge[" + fv + "]");
+							list2.Add("[" + text5 + "][" + fv + "]overlay=x=" + rectangle3.X + ":y=" + rectangle3.Y + ":shortest=0:eof_action=repeat[" + text11 + "]");
+						}
+						else
+						{
+							list2.Add("[" + text5 + "][sv" + n + "]overlay=x=" + rectangle3.X + ":y=" + rectangle3.Y + ":shortest=0:eof_action=repeat[" + text11 + "]");
+						}
 						text5 = text11;
 					}
 				}
 			}
-			for (int num5 = 0; num5 < normalizedRects.Length; num5++)
+			if (!useSeamFeather)
 			{
-				if (plan.BorderRegions != null && num5 < plan.BorderRegions.Length && plan.BorderRegions[num5] && (!plan.Layout.PictureInPicture || num5 <= 0))
+				for (int num5 = 0; num5 < normalizedRects.Length; num5++)
 				{
-					SplitScreenRegionSettings splitScreenRegionSettings3 = ((plan.RegionSettings != null && num5 < plan.RegionSettings.Length) ? plan.RegionSettings[num5] : new SplitScreenRegionSettings());
-					if (splitScreenRegionSettings3.BorderWidth > 0 && splitScreenRegionSettings3.BorderColor.A > 0)
+					if (plan.BorderRegions != null && num5 < plan.BorderRegions.Length && plan.BorderRegions[num5] && (!plan.Layout.PictureInPicture || num5 <= 0))
 					{
-						Rectangle rectangle4 = ToSplitScreenPixelRectangle(normalizedRects[num5], plan.Width, plan.Height, 0);
-						string text12 = "rb" + num5;
-						list2.Add("[" + text5 + "]drawbox=x=" + rectangle4.X + ":y=" + rectangle4.Y + ":w=" + rectangle4.Width + ":h=" + rectangle4.Height + ":color=" + ColorToFfmpeg(splitScreenRegionSettings3.BorderColor) + ":t=" + splitScreenRegionSettings3.BorderWidth + "[" + text12 + "]");
-						text5 = text12;
+						SplitScreenRegionSettings splitScreenRegionSettings3 = ((plan.RegionSettings != null && num5 < plan.RegionSettings.Length) ? plan.RegionSettings[num5] : new SplitScreenRegionSettings());
+						if (splitScreenRegionSettings3.BorderWidth > 0 && splitScreenRegionSettings3.BorderColor.A > 0)
+						{
+							Rectangle rectangle4 = ToSplitScreenPixelRectangle(normalizedRects[num5], plan.Width, plan.Height, 0);
+							string text12 = "rb" + num5;
+							list2.Add("[" + text5 + "]drawbox=x=" + rectangle4.X + ":y=" + rectangle4.Y + ":w=" + rectangle4.Width + ":h=" + rectangle4.Height + ":color=" + ColorToFfmpeg(splitScreenRegionSettings3.BorderColor) + ":t=" + splitScreenRegionSettings3.BorderWidth + "[" + text12 + "]");
+							text5 = text12;
+						}
 					}
 				}
 			}
@@ -19819,20 +20133,43 @@ internal sealed class MainForm : Form
 		return new Rectangle(num, num2, Math.Max(2, num9), Math.Max(2, num10));
 	}
 
-	private static void CreateSplitScreenPipAssets(string folder, int index, int width, int height, string shape, int borderWidth, Color borderColor, out string maskPath, out string borderPath)
+	private static void CreateSplitScreenPipAssets(string folder, int index, int width, int height, string shape, int borderWidth, Color borderColor, out string maskPath, out string borderPath, int featherPx = 0)
 	{
 		maskPath = Path.Combine(folder, "mask_" + index + ".png");
 		borderPath = Path.Combine(folder, "border_" + index + ".png");
-		using (Bitmap bitmap = new Bitmap(width, height, PixelFormat.Format24bppRgb))
+		using (Bitmap bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb))
 		{
-			using Graphics graphics = Graphics.FromImage(bitmap);
-			graphics.SmoothingMode = SmoothingMode.AntiAlias;
-			graphics.Clear(Color.Black);
-			using (GraphicsPath path = CreateSplitScreenShapePath(new RectangleF(0f, 0f, width, height), shape))
+			using (Graphics graphics = Graphics.FromImage(bitmap))
 			{
+				graphics.SmoothingMode = SmoothingMode.AntiAlias;
+				graphics.Clear(Color.Transparent);
+				using GraphicsPath path = CreateSplitScreenShapePath(new RectangleF(0f, 0f, width, height), shape);
 				graphics.FillPath(Brushes.White, path);
 			}
-			bitmap.Save(maskPath, ImageFormat.Png);
+			if (featherPx >= 2)
+			{
+				int effF = Math.Min(featherPx, Math.Max(4, Math.Min(width, height) / 3));
+				var pipPlan = new SplitScreenBatch.SeamOverlapPlan
+				{
+					BaseRect = new Rectangle(0, 0, width, height),
+					ExpandedRect = new Rectangle(0, 0, width, height),
+					IsPipFloating = true,
+					FeatherLeft = true,
+					FeatherRight = true,
+					FeatherTop = true,
+					FeatherBottom = true,
+					FeatherWidthPx = effF
+				};
+				SplitScreenBatch.SplitScreenBatchRenderEngine.ApplyFeatherAlphaToBitmap(bitmap, pipPlan);
+			}
+			// 转为黑底灰度图供 FFmpeg alphamerge 使用
+			using var grayBmp = new Bitmap(width, height, PixelFormat.Format24bppRgb);
+			using (var gg = Graphics.FromImage(grayBmp))
+			{
+				gg.Clear(Color.Black);
+				gg.DrawImageUnscaled(bitmap, 0, 0);
+			}
+			grayBmp.Save(maskPath, ImageFormat.Png);
 		}
 		using Bitmap bitmap2 = new Bitmap(width, height, PixelFormat.Format32bppArgb);
 		using Graphics graphics2 = Graphics.FromImage(bitmap2);
@@ -20894,8 +21231,9 @@ internal sealed class MainForm : Form
 				bounds.Height -= 1;
 				if (bounds.Width <= 10 || bounds.Height <= 10) return;
 
-				Color titleColor = _isDarkMode ? Color.FromArgb(240, 246, 255) : Color.FromArgb(15, 23, 42);
-				Color borderColor = _isDarkMode ? Color.FromArgb(42, 64, 100) : Color.FromArgb(203, 213, 225);
+				var pal = UiAppearanceManager.Palette;
+				Color titleColor = pal.TextPrimary;
+				Color borderColor = pal.BorderStrong;
 				Color cardBg = SurfaceColor;
 
 				using (Brush bgBrush = new SolidBrush(cardBg))
@@ -20903,7 +21241,7 @@ internal sealed class MainForm : Form
 					e.Graphics.FillRectangle(bgBrush, gb.ClientRectangle);
 				}
 
-				using Font font = new Font(gb.Font.FontFamily, 9.5f, FontStyle.Bold);
+				Font font = UiAppearanceManager.GetCachedFont("Microsoft YaHei UI", UiAppearanceManager.ScaleFontSize(9.5f, 9.5f), FontStyle.Bold);
 				Size textSize = TextRenderer.MeasureText(gb.Text, font);
 				int topOffset = Math.Max(8, textSize.Height / 2);
 
@@ -20937,9 +21275,10 @@ internal sealed class MainForm : Form
 			{
 				Rectangle rect = sc.SplitterRectangle;
 				if (rect.Width <= 0 || rect.Height <= 0) return;
-				Color gripBg = _isDarkMode ? Color.FromArgb(19, 32, 55) : Color.FromArgb(226, 232, 240);
-				Color borderLine = _isDarkMode ? Color.FromArgb(34, 53, 84) : Color.FromArgb(203, 213, 225);
-				Color dotColor = _isDarkMode ? Color.FromArgb(59, 130, 246) : Color.FromArgb(37, 99, 235);
+				var pal = UiAppearanceManager.Palette;
+				Color gripBg = pal.SplitterBg;
+				Color borderLine = pal.Border;
+				Color dotColor = pal.AccentPrimary;
 
 				using (Brush bgBrush = new SolidBrush(gripBg))
 				{
@@ -21116,9 +21455,10 @@ internal sealed class MainForm : Form
 						textColor = Color.White;
 					}
 				}
-				else if (isAccent)
+				var pal = UiAppearanceManager.Palette;
+				if (isAccent)
 				{
-					if (_isDarkMode)
+					if (pal.IsDark)
 					{
 						if (isPressed)
 						{
@@ -21126,7 +21466,7 @@ internal sealed class MainForm : Form
 							botGrad = Color.FromArgb(8, 20, 38);
 							borderColor = Color.FromArgb(56, 189, 248);
 							specularColor = Color.Transparent;
-							textColor = Color.FromArgb(186, 230, 253);
+							textColor = Color.FromArgb(224, 242, 254);
 						}
 						else if (isHover)
 						{
@@ -21138,11 +21478,38 @@ internal sealed class MainForm : Form
 						}
 						else
 						{
-							topGrad = Color.FromArgb(22, 45, 80);
-							botGrad = Color.FromArgb(15, 32, 60);
-							borderColor = Color.FromArgb(56, 189, 248);
+							topGrad = Color.FromArgb(22, 48, 86);
+							botGrad = Color.FromArgb(15, 34, 64);
+							borderColor = Color.FromArgb(72, 180, 245);
 							specularColor = Color.FromArgb(60, 56, 189, 248);
-							textColor = Color.FromArgb(224, 242, 254);
+							textColor = Color.FromArgb(240, 249, 255);
+						}
+					}
+					else if (pal.Mode == UiThemeMode.EyeCareGreen)
+					{
+						if (isPressed)
+						{
+							topGrad = Color.FromArgb(178, 222, 192);
+							botGrad = Color.FromArgb(154, 208, 172);
+							borderColor = Color.FromArgb(21, 128, 61);
+							specularColor = Color.Transparent;
+							textColor = Color.FromArgb(12, 54, 30);
+						}
+						else if (isHover)
+						{
+							topGrad = Color.FromArgb(218, 242, 224);
+							botGrad = Color.FromArgb(196, 230, 206);
+							borderColor = Color.FromArgb(21, 128, 61);
+							specularColor = Color.FromArgb(90, 255, 255, 255);
+							textColor = Color.FromArgb(15, 68, 38);
+						}
+						else
+						{
+							topGrad = Color.FromArgb(234, 248, 238);
+							botGrad = Color.FromArgb(212, 237, 220);
+							borderColor = Color.FromArgb(52, 152, 92);
+							specularColor = Color.FromArgb(90, 255, 255, 255);
+							textColor = Color.FromArgb(15, 68, 38);
 						}
 					}
 					else
@@ -21161,15 +21528,15 @@ internal sealed class MainForm : Form
 							botGrad = Color.FromArgb(186, 230, 253);
 							borderColor = Color.FromArgb(2, 132, 199);
 							specularColor = Color.FromArgb(90, 255, 255, 255);
-							textColor = Color.FromArgb(2, 132, 199);
+							textColor = Color.FromArgb(3, 89, 136);
 						}
 						else
 						{
 							topGrad = Color.FromArgb(240, 249, 255);
 							botGrad = Color.FromArgb(224, 242, 254);
-							borderColor = Color.FromArgb(56, 189, 248);
+							borderColor = Color.FromArgb(56, 165, 230);
 							specularColor = Color.FromArgb(90, 255, 255, 255);
-							textColor = Color.FromArgb(3, 105, 161);
+							textColor = Color.FromArgb(3, 89, 136);
 						}
 					}
 				}
@@ -21177,89 +21544,32 @@ internal sealed class MainForm : Form
 				{
 					if (isPressed)
 					{
-						topGrad = Color.FromArgb(29, 78, 216);
-						botGrad = Color.FromArgb(17, 24, 39);
+						topGrad = pal.AccentHover;
+						botGrad = pal.AccentPrimary;
 						borderColor = Color.FromArgb(147, 197, 253);
 						specularColor = Color.Transparent;
-						textColor = Color.FromArgb(191, 219, 254);
+						textColor = Color.White;
 					}
 					else if (isHover)
 					{
-						topGrad = Color.FromArgb(59, 130, 246);
-						botGrad = Color.FromArgb(29, 78, 216);
+						topGrad = pal.AccentHover;
+						botGrad = pal.AccentPrimary;
 						borderColor = Color.FromArgb(147, 197, 253);
 						specularColor = Color.FromArgb(120, 255, 255, 255);
 						textColor = Color.White;
 					}
 					else
 					{
-						topGrad = Color.FromArgb(37, 99, 235);
-						botGrad = Color.FromArgb(29, 78, 216);
-						borderColor = Color.FromArgb(96, 165, 250);
+						topGrad = pal.AccentPrimary;
+						botGrad = pal.AccentHover;
+						borderColor = pal.BorderFocus;
 						specularColor = Color.FromArgb(80, 255, 255, 255);
 						textColor = Color.White;
 					}
 				}
 				else if (isNav)
 				{
-					if (_isDarkMode)
-					{
-						if (isPressed)
-						{
-							topGrad = Color.FromArgb(10, 18, 32);
-							botGrad = Color.FromArgb(8, 14, 25);
-							borderColor = Color.FromArgb(59, 130, 246);
-							specularColor = Color.Transparent;
-							textColor = Color.FromArgb(147, 197, 253);
-						}
-						else if (isHover)
-						{
-							topGrad = Color.FromArgb(30, 48, 80);
-							botGrad = Color.FromArgb(20, 34, 60);
-							borderColor = Color.FromArgb(96, 165, 250);
-							specularColor = Color.FromArgb(60, 255, 255, 255);
-							textColor = Color.White;
-						}
-						else
-						{
-							topGrad = Color.FromArgb(18, 28, 48);
-							botGrad = Color.FromArgb(13, 22, 38);
-							borderColor = Color.FromArgb(35, 50, 75);
-							specularColor = Color.FromArgb(25, 255, 255, 255);
-							textColor = Color.FromArgb(148, 163, 184);
-						}
-					}
-					else
-					{
-						if (isPressed)
-						{
-							topGrad = Color.FromArgb(226, 232, 240);
-							botGrad = Color.FromArgb(203, 213, 225);
-							borderColor = Color.FromArgb(37, 99, 235);
-							specularColor = Color.Transparent;
-							textColor = Color.FromArgb(29, 78, 216);
-						}
-						else if (isHover)
-						{
-							topGrad = Color.FromArgb(255, 255, 255);
-							botGrad = Color.FromArgb(241, 245, 249);
-							borderColor = Color.FromArgb(59, 130, 246);
-							specularColor = Color.FromArgb(80, 255, 255, 255);
-							textColor = Color.FromArgb(15, 23, 42);
-						}
-						else
-						{
-							topGrad = Color.FromArgb(248, 250, 252);
-							botGrad = Color.FromArgb(238, 242, 246);
-							borderColor = Color.FromArgb(218, 224, 233);
-							specularColor = Color.FromArgb(80, 255, 255, 255);
-							textColor = Color.FromArgb(71, 85, 105);
-						}
-					}
-				}
-				else
-				{
-					if (_isDarkMode)
+					if (pal.IsDark)
 					{
 						if (isPressed)
 						{
@@ -21267,50 +21577,107 @@ internal sealed class MainForm : Form
 							botGrad = Color.FromArgb(10, 18, 32);
 							borderColor = Color.FromArgb(59, 130, 246);
 							specularColor = Color.Transparent;
-							textColor = Color.FromArgb(147, 197, 253);
+							textColor = Color.FromArgb(224, 242, 254);
 						}
 						else if (isHover)
 						{
-							topGrad = Color.FromArgb(38, 60, 95);
-							botGrad = Color.FromArgb(28, 45, 75);
+							topGrad = Color.FromArgb(34, 54, 90);
+							botGrad = Color.FromArgb(24, 40, 70);
 							borderColor = Color.FromArgb(96, 165, 250);
-							specularColor = Color.FromArgb(70, 255, 255, 255);
+							specularColor = Color.FromArgb(60, 255, 255, 255);
 							textColor = Color.White;
 						}
 						else
 						{
-							topGrad = Color.FromArgb(26, 42, 68);
-							botGrad = Color.FromArgb(19, 32, 55);
-							borderColor = Color.FromArgb(46, 70, 110);
-							specularColor = Color.FromArgb(40, 255, 255, 255);
-							textColor = Color.FromArgb(241, 245, 249);
+							topGrad = pal.BtnNavTop;
+							botGrad = pal.BtnNavBot;
+							borderColor = pal.BtnNavBorder;
+							specularColor = Color.FromArgb(25, 255, 255, 255);
+							textColor = pal.BtnNavText;
 						}
 					}
 					else
 					{
 						if (isPressed)
 						{
-							topGrad = Color.FromArgb(239, 246, 255);
-							botGrad = Color.FromArgb(219, 234, 254);
-							borderColor = Color.FromArgb(37, 99, 235);
+							topGrad = pal.RowSelectedBg;
+							botGrad = pal.CardAltBg;
+							borderColor = pal.AccentPrimary;
 							specularColor = Color.Transparent;
-							textColor = Color.FromArgb(29, 78, 216);
+							textColor = pal.TextPrimary;
 						}
 						else if (isHover)
 						{
-							topGrad = Color.FromArgb(255, 255, 255);
-							botGrad = Color.FromArgb(243, 244, 246);
-							borderColor = Color.FromArgb(59, 130, 246);
+							topGrad = pal.InputBg;
+							botGrad = pal.CardAltBg;
+							borderColor = pal.AccentPrimary;
 							specularColor = Color.FromArgb(80, 255, 255, 255);
-							textColor = Color.FromArgb(15, 23, 42);
+							textColor = pal.TextPrimary;
 						}
 						else
 						{
-							topGrad = Color.FromArgb(255, 255, 255);
-							botGrad = Color.FromArgb(248, 250, 252);
-							borderColor = Color.FromArgb(203, 213, 225);
+							topGrad = pal.BtnNavTop;
+							botGrad = pal.BtnNavBot;
+							borderColor = pal.BtnNavBorder;
+							specularColor = Color.FromArgb(80, 255, 255, 255);
+							textColor = pal.BtnNavText;
+						}
+					}
+				}
+				else
+				{
+					if (pal.IsDark)
+					{
+						if (isPressed)
+						{
+							topGrad = Color.FromArgb(14, 24, 42);
+							botGrad = Color.FromArgb(10, 18, 32);
+							borderColor = Color.FromArgb(59, 130, 246);
+							specularColor = Color.Transparent;
+							textColor = Color.FromArgb(224, 242, 254);
+						}
+						else if (isHover)
+						{
+							topGrad = Color.FromArgb(40, 64, 102);
+							botGrad = Color.FromArgb(30, 48, 80);
+							borderColor = Color.FromArgb(96, 165, 250);
+							specularColor = Color.FromArgb(70, 255, 255, 255);
+							textColor = Color.White;
+						}
+						else
+						{
+							topGrad = pal.BtnNeutralTop;
+							botGrad = pal.BtnNeutralBot;
+							borderColor = pal.BtnNeutralBorder;
+							specularColor = Color.FromArgb(40, 255, 255, 255);
+							textColor = pal.BtnNeutralText;
+						}
+					}
+					else
+					{
+						if (isPressed)
+						{
+							topGrad = pal.RowSelectedBg;
+							botGrad = pal.CardAltBg;
+							borderColor = pal.AccentPrimary;
+							specularColor = Color.Transparent;
+							textColor = pal.TextPrimary;
+						}
+						else if (isHover)
+						{
+							topGrad = pal.InputBg;
+							botGrad = pal.CardAltBg;
+							borderColor = pal.AccentPrimary;
+							specularColor = Color.FromArgb(80, 255, 255, 255);
+							textColor = pal.TextPrimary;
+						}
+						else
+						{
+							topGrad = pal.BtnNeutralTop;
+							botGrad = pal.BtnNeutralBot;
+							borderColor = pal.BtnNeutralBorder;
 							specularColor = Color.FromArgb(90, 255, 255, 255);
-							textColor = Color.FromArgb(30, 41, 59);
+							textColor = pal.BtnNeutralText;
 						}
 					}
 				}
@@ -21375,9 +21742,24 @@ internal sealed class MainForm : Form
 	{
 		if (_themeToggleButton != null)
 		{
-			_themeToggleButton.Text = _isDarkMode ? "🌙 暗黑模式" : "☀️ 日间模式";
+			_themeToggleButton.Text = UiAppearanceManager.Palette.ButtonLabel;
 			_themeToggleButton.Invalidate();
 		}
+		if (_fontScaleButton != null)
+		{
+			_fontScaleButton.Text = UiAppearanceManager.FontScaleButtonLabel;
+			_fontScaleButton.Invalidate();
+		}
+	}
+
+	private static bool IsCustomModernPanel(Control control)
+	{
+		return control is VideoBatchMerger.SplitScreenBatch.SplitScreenBatchStudioPanel ||
+		       control is VideoBatchMerger.SmartCompose.SmartComposePanel ||
+		       control is VideoBatchMerger.ScriptBatch.ScriptBatchStudioPanel ||
+		       control is VideoBatchMerger.ScriptBatch.TextToSpeechStudioPanel ||
+		       control is VideoBatchMerger.Downloader.DownloaderPanel ||
+		       control is VideoBatchMerger.Transcriber.TranscribePanel;
 	}
 
 	private void RefreshSplitScreenPresetThumbnails()
@@ -21410,7 +21792,18 @@ internal sealed class MainForm : Form
 		SuspendLayout();
 		try
 		{
+			UiAppearanceManager.EnsureLoaded();
 			base.BackColor = CanvasColor;
+			if (_mainRootTable != null && _mainRootTable.RowStyles.Count >= 2)
+			{
+				int navH = UiAppearanceManager.FontScaleLevel switch
+				{
+					UiFontScaleLevel.Comfort => 58,
+					UiFontScaleLevel.Senior => 64,
+					_ => 54
+				};
+				_mainRootTable.RowStyles[1].Height = navH;
+			}
 			if (_bottomNavBar != null)
 			{
 				_bottomNavBar.BackColor = HeaderColor;
@@ -21426,6 +21819,9 @@ internal sealed class MainForm : Form
 			}
 			UpdateThemeToggleButton();
 			ApplyThemeRecursive(this);
+			UiAppearanceManager.ApplyFontScalingOnly(this, c => IsCustomModernPanel(c) || c == _bottomNavBar || c.Parent == _bottomNavBar || c.Parent?.Parent == _bottomNavBar);
+			_refreshSplitScreenModeBarAction?.Invoke();
+			_centerNavButtonsAction?.Invoke();
 			RefreshSplitScreenPresetThumbnails();
 		}
 		finally
@@ -21444,7 +21840,7 @@ internal sealed class MainForm : Form
 
 		c.Enter += delegate
 		{
-			c.BackColor = _isDarkMode ? Color.FromArgb(28, 48, 80) : Color.FromArgb(255, 255, 255);
+			c.BackColor = UiAppearanceManager.Palette.InputFocusBg;
 		};
 		c.Leave += delegate
 		{
@@ -21458,7 +21854,16 @@ internal sealed class MainForm : Form
 
 		foreach (Control control in root.Controls)
 		{
-			if (control is VideoBatchMerger.ScriptBatch.TextToSpeechStudioPanel) continue;
+			if (control is VideoBatchMerger.SplitScreenBatch.SplitScreenBatchStudioPanel ssPanel)
+			{
+				ssPanel.RefreshAppearance();
+				continue;
+			}
+			if (IsCustomModernPanel(control))
+			{
+				UiAppearanceManager.ApplyToCustomSubtree(control);
+				continue;
+			}
 			if (control is TabPage tabPage)
 			{
 				tabPage.BackColor = (tabPage.Parent == _tabs) ? CanvasColor : SurfaceColor;
@@ -21547,16 +21952,42 @@ internal sealed class MainForm : Form
 				tabControl.DrawItem += DrawModernTab;
 				tabControl.Invalidate();
 			}
+			else if (control == _cutEditVideoHostPanel)
+			{
+				control.BackColor = Color.FromArgb(12, 16, 24);
+				if (_cutEditEmptyPlaceholder != null)
+				{
+					_cutEditEmptyPlaceholder.BackColor = Color.FromArgb(12, 16, 24);
+					_cutEditEmptyPlaceholder.ForeColor = Color.FromArgb(203, 213, 225);
+				}
+				continue;
+			}
 			else if (control is Label label)
 			{
-				if (label.Name == "VideoListEmptyHint" || 
-				    label.ForeColor == Color.FromArgb(148, 163, 184) || 
+				if (label == _cutEditEmptyPlaceholder)
+				{
+					label.BackColor = Color.FromArgb(12, 16, 24);
+					label.ForeColor = Color.FromArgb(203, 213, 225);
+				}
+				else if (label.Name == "VideoListEmptyHint")
+				{
+					label.BackColor = SurfaceColor;
+					label.ForeColor = MutedColor;
+				}
+				else if (label.ForeColor == Color.FromArgb(148, 163, 184) || 
 				    label.ForeColor == Color.FromArgb(100, 110, 125) || 
 				    label.ForeColor == Color.FromArgb(110, 119, 132))
 				{
 					label.ForeColor = MutedColor;
 				}
-				else if (label.ForeColor != AccentColor && label.ForeColor != Color.FromArgb(56, 189, 248))
+				else if (label.ForeColor == Color.FromArgb(56, 189, 248) ||
+				         label.ForeColor == Color.FromArgb(103, 212, 252) ||
+				         label.ForeColor == Color.FromArgb(3, 105, 161) ||
+				         label.ForeColor == Color.FromArgb(7, 89, 133))
+				{
+					label.ForeColor = UiAppearanceManager.Palette.SemanticInfo;
+				}
+				else if (label.ForeColor != AccentColor)
 				{
 					label.ForeColor = InkColor;
 				}
@@ -21601,20 +22032,10 @@ internal sealed class MainForm : Form
 		bool isSelected = e.Index == tabControl.SelectedIndex;
 		Rectangle bounds = e.Bounds;
 
-		Color tabBg;
-		Color tabTextColor;
-		Color tabIndicator = AccentColor;
-
-		if (_isDarkMode)
-		{
-			tabBg = isSelected ? SurfaceColor : CanvasColor;
-			tabTextColor = isSelected ? Color.White : MutedColor;
-		}
-		else
-		{
-			tabBg = isSelected ? Color.White : Color.FromArgb(235, 238, 243);
-			tabTextColor = isSelected ? Color.FromArgb(15, 23, 42) : Color.FromArgb(100, 116, 139);
-		}
+		var pal = UiAppearanceManager.Palette;
+		Color tabBg = isSelected ? pal.CardBg : pal.CanvasBg;
+		Color tabTextColor = isSelected ? pal.TextPrimary : pal.TextMuted;
+		Color tabIndicator = pal.AccentPrimary;
 
 		using (Brush brush = new SolidBrush(tabBg))
 		{
@@ -21628,8 +22049,8 @@ internal sealed class MainForm : Form
 			e.Graphics.FillRectangle(brush2, bounds.Left + pad, bounds.Bottom - 3, Math.Max(4, bounds.Width - pad * 2), 3);
 		}
 
-		float tabFontSize = (tabControl == _tabs) ? 10f : ((tabControl == _cutEditInspectorTabs) ? 8.25f : 9f);
-		using Font font = new Font("Microsoft YaHei UI", tabFontSize, isSelected ? FontStyle.Bold : FontStyle.Regular);
+		float baseTabPt = (tabControl == _tabs) ? 10f : ((tabControl == _cutEditInspectorTabs) ? 8.6f : 9.2f);
+		Font font = UiAppearanceManager.GetCachedFont("Microsoft YaHei UI", UiAppearanceManager.ScaleFontSize(baseTabPt), isSelected ? FontStyle.Bold : FontStyle.Regular);
 		TextRenderer.DrawText(e.Graphics, tabControl.TabPages[e.Index].Text, font, bounds, tabTextColor, TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
 		if (e.Index == tabControl.TabPages.Count - 1 && bounds.Right < tabControl.ClientSize.Width)
@@ -21639,7 +22060,7 @@ internal sealed class MainForm : Form
 				using (Graphics g = tabControl.CreateGraphics())
 				{
 					Rectangle restRect = new Rectangle(bounds.Right, 0, tabControl.ClientSize.Width - bounds.Right, bounds.Height + 2);
-					using (Brush restBrush = new SolidBrush(_isDarkMode ? CanvasColor : Color.FromArgb(235, 238, 243)))
+					using (Brush restBrush = new SolidBrush(pal.CanvasBg))
 					{
 						g.FillRectangle(restBrush, restRect);
 					}
@@ -30622,6 +31043,7 @@ internal sealed class MainForm : Form
 			PutSetting(values, "splitScreen.borderPreset", _splitScreenBorderPreset.SelectedIndex);
 			PutSetting(values, "splitScreen.borderScope", _splitScreenBorderScope.SelectedIndex);
 			SaveNumericSetting(values, "splitScreen.borderWidth", _splitScreenBorderWidth);
+			if (_splitScreenFeatherTrack != null) PutSetting(values, "splitScreen.featherWidth", _splitScreenFeatherTrack.Value);
 			PutSetting(values, "splitScreen.borderColor", _splitScreenBorderColor.ToArgb());
 			PutSetting(values, "splitScreen.pipShape", _splitScreenPipShape.SelectedIndex);
 			PutSetting(values, "splitScreen.pipAspect", _splitScreenPipAspect.SelectedIndex);
@@ -30699,7 +31121,7 @@ internal sealed class MainForm : Form
 			LoadCheckSetting(values, "cutEdit.loudnorm", _cutEditLoudnormCheckBox);
 			LoadComboIndexSetting(values, "cutEdit.voiceMorph", _cutEditVoiceMorphCombo);
 			RefreshDeliverFileNamePreview();
-			_isDarkMode = true;
+			UiAppearanceManager.EnsureLoaded();
 			int num = GetIntSetting(values, "ui.tab", 0);
 			if (GetIntSetting(values, "format.version", 1) < 2 && num >= 3)
 			{
@@ -30967,6 +31389,11 @@ internal sealed class MainForm : Form
 			LoadComboIndexSetting(values, "splitScreen.borderPreset", _splitScreenBorderPreset);
 			LoadComboIndexSetting(values, "splitScreen.borderScope", _splitScreenBorderScope);
 			LoadNumericSetting(values, "splitScreen.borderWidth", _splitScreenBorderWidth);
+			if (_splitScreenFeatherTrack != null)
+			{
+				int fv = Math.Max(_splitScreenFeatherTrack.Minimum, Math.Min(_splitScreenFeatherTrack.Maximum, GetIntSetting(values, "splitScreen.featherWidth", 0)));
+				_splitScreenFeatherTrack.Value = fv;
+			}
 			_splitScreenBorderColor = Color.FromArgb(GetIntSetting(values, "splitScreen.borderColor", Color.White.ToArgb()));
 			LoadComboIndexSetting(values, "splitScreen.pipShape", _splitScreenPipShape);
 			LoadComboIndexSetting(values, "splitScreen.pipAspect", _splitScreenPipAspect);
@@ -31568,6 +31995,7 @@ internal sealed class MainForm : Form
 		_splitScreenOutputFolder.Enabled = !running;
 		_splitScreenOutputBrowseButton.Enabled = !running;
 		_splitScreenResetButton.Enabled = !running;
+		if (_splitScreenFeatherTrack != null) _splitScreenFeatherTrack.Enabled = !running;
 		_splitScreenStartButton.Enabled = !running;
 		if (_splitScreenPlayPreviewButton != null)
 		{

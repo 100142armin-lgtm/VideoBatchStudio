@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -155,8 +156,226 @@ public sealed class DownloadEngine
 		{
 			return ("Bilibili", "视频");
 		}
+		if (lower.Contains("muse.ai"))
+		{
+			return ("Muse AI", "直链视频");
+		}
+		if (IsDirectMediaUrl(url))
+		{
+			return ("直链媒体", "直链视频");
+		}
 
 		return ("通用流媒体", "网络视频");
+	}
+
+	private static readonly HashSet<string> DirectMediaExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+	{
+		".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".ts", ".flv", ".mpg", ".mpeg",
+		".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus",
+		".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"
+	};
+
+	/// <summary>
+	/// 判断是否为可直接通过原生 HTTP(S) 拉取的媒体直链（如 muse.ai/files/.../*.mp4、S3/R2/OSS/CDN 直链等），
+	/// 绕过 yt-dlp 对 HTTP 103 Early Hints 等响应头不兼容导致的报错，同时速度更快。
+	/// </summary>
+	public static bool IsDirectMediaUrl(string url)
+	{
+		if (string.IsNullOrWhiteSpace(url)) return false;
+		if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out Uri uri)) return false;
+		if (!string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+		    !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+			return false;
+
+		string host = (uri.Host ?? string.Empty).ToLowerInvariant();
+		if (host.Contains("youtube.com") || host.Contains("youtu.be") ||
+		    host.Contains("tiktok.com") || host.Contains("facebook.com") ||
+		    host.Contains("fb.watch") || host.Contains("fb.com") ||
+		    host.Contains("instagram.com") || host.Contains("instagr.am") ||
+		    host.Contains("bilibili.com") || host.Contains("twitter.com") ||
+		    host == "x.com" || host.EndsWith(".x.com") ||
+		    host.Contains("drive.google.com") || host.Contains("docs.google.com"))
+			return false;
+
+		string path = uri.AbsolutePath ?? string.Empty;
+		if ((host == "muse.ai" || host.EndsWith(".muse.ai")) &&
+		    path.IndexOf("/files/", StringComparison.OrdinalIgnoreCase) >= 0)
+			return true;
+
+		string ext = Path.GetExtension(path);
+		return !string.IsNullOrEmpty(ext) && DirectMediaExtensions.Contains(ext);
+	}
+
+	private static string ComputeShortUrlHash(string url)
+	{
+		using var sha = SHA256.Create();
+		byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes((url ?? string.Empty).Trim()));
+		var sb = new StringBuilder(8);
+		for (int i = 0; i < 4; i++) sb.Append(hash[i].ToString("x2"));
+		return sb.ToString();
+	}
+
+	private static HttpClient CreateDirectHttpClient(string proxyUrl, TimeSpan timeout)
+	{
+		var handler = new HttpClientHandler
+		{
+			AllowAutoRedirect = true,
+			MaxAutomaticRedirections = 10,
+			AutomaticDecompression = DecompressionMethods.None
+		};
+		if (!string.IsNullOrWhiteSpace(proxyUrl))
+		{
+			handler.Proxy = new WebProxy(proxyUrl.Trim());
+			handler.UseProxy = true;
+		}
+		else
+		{
+			handler.UseProxy = true;
+			handler.Proxy = WebRequest.GetSystemWebProxy();
+		}
+
+		var client = new HttpClient(handler) { Timeout = timeout };
+		client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+		client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "*/*");
+		return client;
+	}
+
+	/// <summary>
+	/// 通用原生 HTTP(S) 直链媒体下载器（支持自动重试、30 秒停滞看门狗、原子 .part 落盘与 HTML 假文件拦截）。
+	/// 返回 true 表示成功下载到真实媒体文件；返回 false 表示服务端返回的是网页而非媒体流（可回退 yt-dlp）；
+	/// 若服务端明确返回 401/403/404 或重试仍网络异常则抛出中文诊断异常。
+	/// </summary>
+	public static async Task<bool> TryDownloadDirectHttpFileAsync(
+		string url,
+		string destFilePath,
+		string proxyUrl,
+		Action<int, double> progressCallback,
+		Action<string> logCallback,
+		CancellationToken ct)
+	{
+		if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(destFilePath))
+			return false;
+
+		string dir = Path.GetDirectoryName(destFilePath);
+		if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+		Exception lastErr = null;
+		for (int attempt = 1; attempt <= 3; attempt++)
+		{
+			ct.ThrowIfCancellationRequested();
+			string tempPart = destFilePath + ".part";
+			try
+			{
+				using var client = CreateDirectHttpClient(proxyUrl, TimeSpan.FromMinutes(30));
+				using var resp = await client.GetAsync(url.Trim(), HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+
+				if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
+				{
+					throw new InvalidOperationException($"直链访问被拒绝 (HTTP {(int)resp.StatusCode})，该链接可能已失效或需要登录权限。");
+				}
+				if (resp.StatusCode == HttpStatusCode.NotFound || resp.StatusCode == HttpStatusCode.Gone)
+				{
+					throw new InvalidOperationException($"直链文件不存在或已过期 (HTTP {(int)resp.StatusCode})。");
+				}
+				if (!resp.IsSuccessStatusCode)
+				{
+					throw new InvalidOperationException($"直链服务器返回错误状态 (HTTP {(int)resp.StatusCode})。");
+				}
+
+				string mediaType = resp.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? string.Empty;
+				if (mediaType.Contains("text/html") || mediaType.Contains("application/xhtml") || mediaType.Contains("text/plain") || mediaType.Contains("application/json"))
+				{
+					// 返回的是网页/文本而非直链媒体，交由调用方回退 yt-dlp
+					return false;
+				}
+
+				long? totalBytes = resp.Content.Headers.ContentLength;
+				long downloadedBytes = 0;
+				var sw = Stopwatch.StartNew();
+				long lastBytes = 0;
+				long lastMs = 0;
+
+				using (var inputStream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+				using (var outputStream = new FileStream(tempPart, FileMode.Create, FileAccess.Write, FileShare.Read))
+				{
+					byte[] buffer = new byte[64 * 1024];
+					bool checkedHeader = false;
+					while (true)
+					{
+						ct.ThrowIfCancellationRequested();
+						var readTask = inputStream.ReadAsync(buffer, 0, buffer.Length, ct);
+						var timeoutTask = Task.Delay(30000, ct);
+						var finished = await Task.WhenAny(readTask, timeoutTask).ConfigureAwait(false);
+						if (finished != readTask)
+						{
+							try { resp.Dispose(); } catch { }
+							throw new TimeoutException("直链下载超过 30 秒无数据响应（已自动重置并重试）。");
+						}
+
+						int read = await readTask.ConfigureAwait(false);
+						if (read <= 0) break;
+
+						if (!checkedHeader)
+						{
+							checkedHeader = true;
+							string headAscii = Encoding.ASCII.GetString(buffer, 0, Math.Min(read, 128)).TrimStart();
+							if (headAscii.StartsWith("<!DOCTYPE", StringComparison.OrdinalIgnoreCase) ||
+							    headAscii.StartsWith("<html", StringComparison.OrdinalIgnoreCase))
+							{
+								return false;
+							}
+						}
+
+						await outputStream.WriteAsync(buffer, 0, read, ct).ConfigureAwait(false);
+						downloadedBytes += read;
+
+						if (progressCallback != null && sw.ElapsedMilliseconds - lastMs >= 350)
+						{
+							double mbPerSec = (downloadedBytes - lastBytes) / Math.Max(1.0, sw.ElapsedMilliseconds - lastMs) * 1000.0 / (1024.0 * 1024.0);
+							int pct = (totalBytes.HasValue && totalBytes.Value > 0)
+								? (int)Math.Min(100, downloadedBytes * 100 / totalBytes.Value)
+								: -1;
+							progressCallback(pct, mbPerSec);
+							lastBytes = downloadedBytes;
+							lastMs = sw.ElapsedMilliseconds;
+						}
+					}
+				}
+
+				if (!File.Exists(tempPart) || new FileInfo(tempPart).Length < 512)
+				{
+					try { if (File.Exists(tempPart)) File.Delete(tempPart); } catch { }
+					throw new InvalidOperationException("直链下载到的文件过小或为空。");
+				}
+
+				if (File.Exists(destFilePath)) { try { File.Delete(destFilePath); } catch { } }
+				File.Move(tempPart, destFilePath);
+				logCallback?.Invoke($"[直链下载] 完成: {Path.GetFileName(destFilePath)} ({downloadedBytes / (1024.0 * 1024.0):F2} MB)");
+				return true;
+			}
+			catch (OperationCanceledException)
+			{
+				try { if (File.Exists(tempPart)) File.Delete(tempPart); } catch { }
+				throw;
+			}
+			catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 401") || ex.Message.Contains("HTTP 403") || ex.Message.Contains("HTTP 404") || ex.Message.Contains("HTTP 410"))
+			{
+				try { if (File.Exists(tempPart)) File.Delete(tempPart); } catch { }
+				throw;
+			}
+			catch (Exception ex)
+			{
+				lastErr = ex;
+				try { if (File.Exists(tempPart)) File.Delete(tempPart); } catch { }
+				if (attempt < 3)
+				{
+					logCallback?.Invoke($"[直链重试 {attempt}/3] {ex.Message}");
+					await Task.Delay(1500 * attempt, ct).ConfigureAwait(false);
+				}
+			}
+		}
+
+		throw lastErr ?? new InvalidOperationException("直链媒体下载失败（重试 3 次仍未成功）。");
 	}
 
 	/// <summary>
@@ -187,6 +406,44 @@ public sealed class DownloadEngine
 					return true;
 				}
 				// 若 yt-dlp 可用，继续向下执行获取网盘文件的真实完整文件名
+			}
+		}
+
+		// 针对直链媒体文件（如 muse.ai/files/.../*.mp4、CDN 直链）走轻量 HTTP 头探测，避开 yt-dlp 的 HTTP 103 异常
+		if (IsDirectMediaUrl(item.Url))
+		{
+			try
+			{
+				item.Status = "解析中...";
+				string fallbackName = "direct_media";
+				if (Uri.TryCreate(item.Url.Trim(), UriKind.Absolute, out Uri parsedUri))
+				{
+					string seg = Uri.UnescapeDataString(Path.GetFileName(parsedUri.AbsolutePath) ?? string.Empty);
+					if (!string.IsNullOrWhiteSpace(seg)) fallbackName = Path.GetFileNameWithoutExtension(seg);
+				}
+				item.Title = fallbackName;
+				item.DurationStr = "直链媒体";
+
+				using var client = CreateDirectHttpClient(proxyUrl, TimeSpan.FromSeconds(15));
+				using var req = new HttpRequestMessage(HttpMethod.Head, item.Url.Trim());
+				using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+				if (resp.IsSuccessStatusCode)
+				{
+					string hdrName = ExtractHeaderFileName(resp);
+					if (!string.IsNullOrWhiteSpace(hdrName))
+						item.Title = Path.GetFileNameWithoutExtension(SanitizeFileName(hdrName));
+					if (resp.Content.Headers.ContentLength.HasValue && resp.Content.Headers.ContentLength.Value > 0)
+						item.FileSizeStr = $"{resp.Content.Headers.ContentLength.Value / (1024.0 * 1024.0):F2} MB";
+				}
+				item.Status = "就绪";
+				logCallback?.Invoke($"[解析成功] 直链媒体: {item.Title}" + (string.IsNullOrEmpty(item.FileSizeStr) ? "" : $" ({item.FileSizeStr})"));
+				return true;
+			}
+			catch (Exception ex)
+			{
+				item.Status = "就绪";
+				logCallback?.Invoke($"[直链解析提示] 将在下载时自动获取详情：{ex.Message}");
+				return true;
 			}
 		}
 
@@ -309,10 +566,38 @@ public sealed class DownloadEngine
 					item.Status = "成功";
 					return true;
 				}
-				if (item.Status != null && item.Status.Contains("权限受限"))
+				if (item.Status != null && (item.Status.Contains("权限受限") || item.Status.Contains("限流")))
 				{
 					return false;
 				}
+			}
+		}
+
+		// 直链媒体（如 muse.ai/files/.../*.mp4、CDN/OSS/R2/S3 直链）优先走原生 HTTP(S) 高速直连通道，
+		// 彻底绕开 yt-dlp 面对 HTTP 103 Early Hints / 无网页包装直链时的报错
+		if (IsDirectMediaUrl(item.Url))
+		{
+			logCallback?.Invoke($"[{item.Platform}] 检测到媒体直链，启动原生高速直连下载通道...");
+			bool directOk = await DownloadDirectHttpItemAsync(item, targetDir, skipExisting, proxyUrl, logCallback, ct);
+			if (directOk)
+			{
+				if (quality != "audio" && !string.IsNullOrEmpty(item.SaveFilePath) && File.Exists(item.SaveFilePath))
+				{
+					if (string.IsNullOrEmpty(ffmpegPath) || !File.Exists(ffmpegPath))
+					{
+						ffmpegPath = FindFFmpegPath();
+					}
+					await EnsureUniversalH264VideoAsync(item, ffmpegPath, logCallback, ct);
+				}
+				if (item.Status != "已完成 (已存在)")
+				{
+					item.Status = "成功";
+				}
+				return true;
+			}
+			if (item.Status != null && (item.Status.Contains("权限受限") || item.Status.Contains("不存在")))
+			{
+				return false;
 			}
 		}
 
@@ -502,6 +787,22 @@ public sealed class DownloadEngine
 					if (directOk) return true;
 				}
 			}
+			else if (item.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+			         item.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+			{
+				// yt-dlp 失败时（例如无扩展名 CDN 直链或 HTTP 103 响应），自动探测并尝试原生 HTTP 直链兜底
+				logCallback?.Invoke($"[直链兜底] yt-dlp 解析失败，正在尝试原生 HTTP 直连通道...");
+				bool fallbackOk = await DownloadDirectHttpItemAsync(item, targetDir, skipExisting, proxyUrl, logCallback, ct);
+				if (fallbackOk)
+				{
+					if (quality != "audio" && !string.IsNullOrEmpty(item.SaveFilePath) && File.Exists(item.SaveFilePath))
+					{
+						await EnsureUniversalH264VideoAsync(item, ffmpegPath, logCallback, ct);
+					}
+					if (item.Status != "已完成 (已存在)") item.Status = "成功";
+					return true;
+				}
+			}
 
 			item.Status = "下载失败";
 			logCallback?.Invoke($"[下载失败] 进程退出码: {proc.ExitCode} {item.ErrorMessage}");
@@ -511,6 +812,210 @@ public sealed class DownloadEngine
 			}
 			return false;
 		}
+	}
+
+	/// <summary>
+	/// 通用 HTTP(S) 直链媒体下载（muse.ai / CDN / R2 / S3 等直链文件），带短哈希防同名覆盖、30s 停滞重试与 HTML 假文件拦截
+	/// </summary>
+	private static async Task<bool> DownloadDirectHttpItemAsync(
+		DownloadItem item,
+		string outputDir,
+		bool skipExisting,
+		string proxyUrl,
+		Action<string> logCallback,
+		CancellationToken ct)
+	{
+		if (item == null || string.IsNullOrWhiteSpace(item.Url)) return false;
+
+		string url = item.Url.Trim();
+		string shortHash = ComputeShortUrlHash(url);
+
+		// 先按 URL 推断候选文件名，如果开启 skipExisting 且该 URL 对应的文件已存在则秒跳过
+		string urlFileName = string.Empty;
+		if (Uri.TryCreate(url, UriKind.Absolute, out Uri parsedUri))
+		{
+			try { urlFileName = Uri.UnescapeDataString(Path.GetFileName(parsedUri.AbsolutePath) ?? string.Empty); } catch { }
+		}
+		string urlBase = SanitizeFileName(string.IsNullOrWhiteSpace(urlFileName) ? "video.mp4" : urlFileName);
+		string urlExt = Path.GetExtension(urlBase);
+		string urlStem = Path.GetFileNameWithoutExtension(urlBase);
+		if (string.IsNullOrWhiteSpace(urlExt)) urlExt = ".mp4";
+		string preCandidate = Path.Combine(outputDir, $"{urlStem} [{shortHash}]{urlExt}");
+
+		if (skipExisting && File.Exists(preCandidate) && new FileInfo(preCandidate).Length > 1024)
+		{
+			item.SaveFilePath = preCandidate;
+			item.Title = Path.GetFileNameWithoutExtension(preCandidate);
+			item.FileSizeStr = $"{new FileInfo(preCandidate).Length / (1024.0 * 1024.0):F2} MB";
+			item.ProgressPercent = 100;
+			item.Status = "已完成 (已存在)";
+			logCallback?.Invoke($"[直链下载] 文件已存在，跳过重复下载: {Path.GetFileName(preCandidate)}");
+			return true;
+		}
+
+		Exception lastErr = null;
+		for (int attempt = 1; attempt <= 3; attempt++)
+		{
+			ct.ThrowIfCancellationRequested();
+			string tempPart = Path.Combine(outputDir, $".direct_{shortHash}.part");
+			try
+			{
+				item.Status = attempt == 1 ? "直连下载中..." : $"直连重试 ({attempt}/3)...";
+				using var client = CreateDirectHttpClient(proxyUrl, TimeSpan.FromMinutes(30));
+				using var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+
+				if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
+				{
+					item.ErrorMessage = $"HTTP {(int)resp.StatusCode} 访问被拒绝";
+					item.Status = "权限受限 (403)";
+					logCallback?.Invoke($"[直链下载] 访问被拒绝 (HTTP {(int)resp.StatusCode})：{url}");
+					return false;
+				}
+				if (resp.StatusCode == HttpStatusCode.NotFound || resp.StatusCode == HttpStatusCode.Gone)
+				{
+					item.ErrorMessage = $"HTTP {(int)resp.StatusCode} 文件不存在或已过期";
+					item.Status = "文件不存在 (404)";
+					logCallback?.Invoke($"[直链下载] 链接文件不存在或已过期 (HTTP {(int)resp.StatusCode})：{url}");
+					return false;
+				}
+				if (!resp.IsSuccessStatusCode)
+				{
+					throw new InvalidOperationException($"服务器返回 HTTP {(int)resp.StatusCode}");
+				}
+
+				string mediaType = resp.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? string.Empty;
+				if (mediaType.Contains("text/html") || mediaType.Contains("application/xhtml") || mediaType.Contains("text/plain") || mediaType.Contains("application/json"))
+				{
+					logCallback?.Invoke($"[直链探测] 响应类型为 {mediaType}（非直接媒体流），将回退常规解析。");
+					return false;
+				}
+
+				string defaultExt = GuessExtensionFromMimeType(mediaType);
+				string fileName = ExtractHeaderFileName(resp);
+				if (string.IsNullOrWhiteSpace(fileName)) fileName = urlFileName;
+				if (string.IsNullOrWhiteSpace(fileName)) fileName = $"video{defaultExt}";
+				fileName = SanitizeFileName(fileName);
+				string ext = Path.GetExtension(fileName);
+				if (string.IsNullOrWhiteSpace(ext) || fileName.EndsWith(".")) ext = defaultExt;
+				string stem = Path.GetFileNameWithoutExtension(fileName);
+				if (string.IsNullOrWhiteSpace(stem)) stem = "video";
+
+				string finalFileName = $"{stem} [{shortHash}]{ext}";
+				string targetFile = Path.Combine(outputDir, finalFileName);
+				item.SaveFilePath = targetFile;
+				item.Title = Path.GetFileNameWithoutExtension(targetFile);
+
+				if (skipExisting && File.Exists(targetFile) && new FileInfo(targetFile).Length > 1024)
+				{
+					item.FileSizeStr = $"{new FileInfo(targetFile).Length / (1024.0 * 1024.0):F2} MB";
+					item.ProgressPercent = 100;
+					item.Status = "已完成 (已存在)";
+					logCallback?.Invoke($"[直链下载] 文件已存在，跳过: {finalFileName}");
+					return true;
+				}
+
+				long? totalBytes = resp.Content.Headers.ContentLength;
+				if (totalBytes.HasValue && totalBytes.Value > 0)
+				{
+					item.FileSizeStr = $"{totalBytes.Value / (1024.0 * 1024.0):F2} MB";
+				}
+				logCallback?.Invoke($"[直链下载] 开始拉取: {finalFileName}" + (string.IsNullOrEmpty(item.FileSizeStr) ? "" : $" ({item.FileSizeStr})"));
+
+				long downloadedBytes = 0;
+				var sw = Stopwatch.StartNew();
+				long lastBytes = 0;
+				long lastMs = 0;
+
+				using (var inputStream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+				using (var outputStream = new FileStream(tempPart, FileMode.Create, FileAccess.Write, FileShare.Read))
+				{
+					byte[] buffer = new byte[64 * 1024];
+					bool checkedHeader = false;
+					while (true)
+					{
+						ct.ThrowIfCancellationRequested();
+						var readTask = inputStream.ReadAsync(buffer, 0, buffer.Length, ct);
+						var timeoutTask = Task.Delay(30000, ct);
+						var finished = await Task.WhenAny(readTask, timeoutTask).ConfigureAwait(false);
+						if (finished != readTask)
+						{
+							try { resp.Dispose(); } catch { }
+							throw new TimeoutException("直链下载超过 30 秒无数据响应（连接已重置并重试）");
+						}
+
+						int read = await readTask.ConfigureAwait(false);
+						if (read <= 0) break;
+
+						if (!checkedHeader)
+						{
+							checkedHeader = true;
+							string headAscii = Encoding.ASCII.GetString(buffer, 0, Math.Min(read, 128)).TrimStart();
+							if (headAscii.StartsWith("<!DOCTYPE", StringComparison.OrdinalIgnoreCase) ||
+							    headAscii.StartsWith("<html", StringComparison.OrdinalIgnoreCase))
+							{
+								return false;
+							}
+						}
+
+						await outputStream.WriteAsync(buffer, 0, read, ct).ConfigureAwait(false);
+						downloadedBytes += read;
+
+						if (sw.ElapsedMilliseconds - lastMs >= 350)
+						{
+							double speedBps = (downloadedBytes - lastBytes) / Math.Max(1.0, (sw.ElapsedMilliseconds - lastMs) / 1000.0);
+							item.SpeedStr = $"{speedBps / (1024 * 1024):F2} MB/s";
+							lastBytes = downloadedBytes;
+							lastMs = sw.ElapsedMilliseconds;
+
+							if (totalBytes.HasValue && totalBytes.Value > 0)
+							{
+								item.ProgressPercent = (int)Math.Min(100, (downloadedBytes * 100.0) / totalBytes.Value);
+								item.Status = $"下载中 {item.ProgressPercent}% ({item.SpeedStr})";
+							}
+							else
+							{
+								item.Status = $"已下载 {downloadedBytes / (1024.0 * 1024.0):F2} MB ({item.SpeedStr})";
+							}
+						}
+					}
+				}
+
+				if (!File.Exists(tempPart) || new FileInfo(tempPart).Length < 512)
+				{
+					try { if (File.Exists(tempPart)) File.Delete(tempPart); } catch { }
+					throw new InvalidOperationException("下载结果文件过小或为空");
+				}
+
+				if (File.Exists(targetFile)) { try { File.Delete(targetFile); } catch { } }
+				File.Move(tempPart, targetFile);
+
+				item.FileSizeStr = $"{downloadedBytes / (1024.0 * 1024.0):F2} MB";
+				item.ProgressPercent = 100;
+				item.Status = "成功";
+				logCallback?.Invoke($"[直链完成] 已保存: {targetFile} ({item.FileSizeStr})");
+				return true;
+			}
+			catch (OperationCanceledException)
+			{
+				try { if (File.Exists(tempPart)) File.Delete(tempPart); } catch { }
+				item.Status = "已停止";
+				throw;
+			}
+			catch (Exception ex)
+			{
+				lastErr = ex;
+				try { if (File.Exists(tempPart)) File.Delete(tempPart); } catch { }
+				if (attempt < 3)
+				{
+					logCallback?.Invoke($"[直链下载重试 {attempt}/3] {ex.Message}");
+					await Task.Delay(1500 * attempt, ct).ConfigureAwait(false);
+				}
+			}
+		}
+
+		item.ErrorMessage = lastErr?.Message ?? "直链下载失败";
+		logCallback?.Invoke($"[直链下载提示] {item.ErrorMessage}");
+		return false;
 	}
 
 	/// <summary>
@@ -558,6 +1063,13 @@ public sealed class DownloadEngine
 					return false;
 				}
 
+				if (html.Contains("Quota exceeded") || html.Contains("Too many users have viewed or downloaded") || html.Contains("exceeded the sharing quota"))
+				{
+					logCallback?.Invoke("💡 [Google Drive 限流诊断]：该分享文件近期下载次数过多，已触发谷歌公共下载配额限制（网页在线看正常，但公共直链被限流，已拦截，未保存假 MP4）。\n👉 解决方法：在谷歌云盘右键该文件 →【创建副本】到自己的云盘后再下载，或等待 24 小时后重试。");
+					item.Status = "网盘限流 (配额超限)";
+					return false;
+				}
+
 				// 策略 A: 提取现代 Google Drive 下载表单 (action + hidden inputs)，并严格校验仅允许 Google 官方受信任 HTTPS 域名，防止 SSRF
 				var formMatch = Regex.Match(html, @"<form[^>]*action=""([^""]*)""");
 				string rawAction = formMatch.Success ? WebUtility.HtmlDecode(formMatch.Groups[1].Value).Trim() : string.Empty;
@@ -592,7 +1104,30 @@ public sealed class DownloadEngine
 				}
 			}
 
+			// 二次响应严禁把 HTML 错误页 / 限流页 / 非 2xx 响应误保存为假 .mp4
 			string mediaType = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? string.Empty;
+			if (!response.IsSuccessStatusCode || mediaType.Contains("html"))
+			{
+				string errHtml = string.Empty;
+				try { errHtml = await response.Content.ReadAsStringAsync(); } catch { }
+				if (errHtml.Contains("Quota exceeded") || errHtml.Contains("Too many users have viewed or downloaded"))
+				{
+					logCallback?.Invoke("💡 [Google Drive 限流诊断]：该分享文件已触发谷歌下载配额限制（已拦截，未保存假 MP4）。\n👉 解决方法：在云盘右键【创建副本】到自己云盘后再下载，或稍后重试。");
+					item.Status = "网盘限流 (配额超限)";
+				}
+				else if (errHtml.Contains("accounts.google.com") || errHtml.Contains("Sign in to your Google Account") || response.StatusCode == System.Net.HttpStatusCode.Unauthorized || response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+				{
+					logCallback?.Invoke("💡 [Google Drive 权限诊断]：该文件未开放公开访问权限（已拦截，未保存假 MP4）。请将共享权限改为【知道链接的任何人可查看】。");
+					item.Status = "权限受限 (需改为公开)";
+				}
+				else
+				{
+					logCallback?.Invoke($"⚠️ [Google Drive 下载拦截]：服务器返回非媒体内容 (HTTP {(int)response.StatusCode}, Content-Type={mediaType})，已阻止保存损坏文件。");
+					item.Status = "网盘返回异常页";
+				}
+				return false;
+			}
+
 			string defaultExt = GuessExtensionFromMimeType(mediaType);
 
 			string fileName = ExtractHeaderFileName(response);
@@ -628,8 +1163,24 @@ public sealed class DownloadEngine
 			double lastTime = 0;
 
 			int read;
+			bool checkedHeader = false;
 			while ((read = await inputStream.ReadAsync(buffer, 0, buffer.Length, ct)) > 0)
 			{
+				if (!checkedHeader)
+				{
+					checkedHeader = true;
+					string headAscii = Encoding.ASCII.GetString(buffer, 0, Math.Min(read, 128)).TrimStart();
+					if (headAscii.StartsWith("<!DOCTYPE", StringComparison.OrdinalIgnoreCase) ||
+					    headAscii.StartsWith("<html", StringComparison.OrdinalIgnoreCase))
+					{
+						outputStream.Dispose();
+						try { if (File.Exists(targetFile)) File.Delete(targetFile); } catch { }
+						bool isQuota = headAscii.IndexOf("Quota", StringComparison.OrdinalIgnoreCase) >= 0;
+						item.Status = isQuota ? "网盘限流 (配额超限)" : "网盘返回异常页";
+						logCallback?.Invoke("💡 [Google Drive 拦截]：检测到下载流实为 HTML 提示页而非视频文件，已自动中止并清理假文件。");
+						return false;
+					}
+				}
 				await outputStream.WriteAsync(buffer, 0, read, ct);
 				downloadedBytes += read;
 
@@ -736,7 +1287,8 @@ public sealed class DownloadEngine
 
 			var aMatch = Regex.Match(info ?? string.Empty, @"Stream\s+#\d+:\d+.*?Audio:\s*([a-zA-Z0-9_]+)", RegexOptions.IgnoreCase);
 			string acodec = aMatch.Success ? aMatch.Groups[1].Value.ToLowerInvariant() : string.Empty;
-			bool needsVideoTranscode = vcodec == "av1" || vcodec == "av01";
+			bool isNon8Bit420 = Regex.IsMatch(info ?? string.Empty, @"Video:.*?\b(yuv420p10le|yuv422p10le|yuv444p|yuv422p|gbrp)\b", RegexOptions.IgnoreCase);
+			bool needsVideoTranscode = vcodec == "av1" || vcodec == "av01" || vcodec == "hevc" || vcodec == "h265" || vcodec == "vp9" || vcodec == "vp8" || isNon8Bit420;
 			bool needsAudioFix = !string.IsNullOrEmpty(acodec) && acodec != "aac" && acodec != "mp3" && acodec != "mp4a" && acodec != "pcm_s16le";
 
 			if (!needsVideoTranscode && !needsAudioFix)
