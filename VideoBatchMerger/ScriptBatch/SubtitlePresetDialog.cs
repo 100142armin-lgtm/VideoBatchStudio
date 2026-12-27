@@ -62,16 +62,16 @@ namespace VideoBatchMerger.ScriptBatch
 		private bool _checkedRemoteKernel;
 		private CloudKernelRemoteInfo _latestRemoteKernel;
 
-		private static readonly Color DarkBg = Color.FromArgb(13, 17, 28);
-		private static readonly Color NavBg = Color.FromArgb(16, 22, 38);
-		private static readonly Color CardBg = Color.FromArgb(20, 27, 44);
-		private static readonly Color CardAltBg = Color.FromArgb(24, 34, 56);
-		private static readonly Color CardBorder = Color.FromArgb(35, 48, 74);
-		private static readonly Color AccentBlue = Color.FromArgb(59, 130, 246);
-		private static readonly Color AccentGreen = Color.FromArgb(16, 185, 129);
-		private static readonly Color AccentAmber = Color.FromArgb(217, 119, 6);
-		private static readonly Color TextWhite = Color.FromArgb(248, 250, 252);
-		private static readonly Color TextMuted = Color.FromArgb(148, 163, 184);
+		private static Color DarkBg => UiAppearanceManager.Palette.CanvasBg;
+		private static Color NavBg => UiAppearanceManager.Palette.PanelBg;
+		private static Color CardBg => UiAppearanceManager.Palette.CardBg;
+		private static Color CardAltBg => UiAppearanceManager.Palette.CardAltBg;
+		private static Color CardBorder => UiAppearanceManager.Palette.Border;
+		private static Color AccentBlue => UiAppearanceManager.Palette.AccentPrimary;
+		private static Color AccentGreen => Color.FromArgb(16, 185, 129);
+		private static Color AccentAmber => Color.FromArgb(217, 119, 6);
+		private static Color TextWhite => UiAppearanceManager.Palette.TextPrimary;
+		private static Color TextMuted => UiAppearanceManager.Palette.TextMuted;
 
 		public SubtitlePresetDialog(ScriptBatchSettings settings, Action onPresetSelected, string proxyUrl = null, bool openCloudTab = false)
 		{
@@ -91,6 +91,7 @@ namespace VideoBatchMerger.ScriptBatch
 
 			InitializeComponents();
 			RenderGallery();
+			UiAppearanceManager.ApplyToForm(this);
 			if (openCloudTab)
 			{
 				Shown += (_, _) => _btnCloudNav?.PerformClick();
@@ -124,7 +125,7 @@ namespace VideoBatchMerger.ScriptBatch
 				Dock = DockStyle.Top,
 				Height = 32,
 				Font = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold),
-				ForeColor = Color.White
+				ForeColor = TextWhite
 			};
 			_navPanel.Controls.Add(lblNavTitle);
 
@@ -140,7 +141,7 @@ namespace VideoBatchMerger.ScriptBatch
 			{
 				Text = "本机内置预设",
 				AutoSize = true,
-				ForeColor = Color.FromArgb(100, 116, 139),
+				ForeColor = TextMuted,
 				Font = new Font("Microsoft YaHei UI", 7.8f, FontStyle.Bold),
 				Margin = new Padding(4, 2, 0, 6)
 			};
@@ -185,7 +186,7 @@ namespace VideoBatchMerger.ScriptBatch
 			{
 				Text = "云端实时同步",
 				AutoSize = true,
-				ForeColor = Color.FromArgb(100, 116, 139),
+				ForeColor = TextMuted,
 				Font = new Font("Microsoft YaHei UI", 7.8f, FontStyle.Bold),
 				Margin = new Padding(4, 0, 0, 6)
 			};
@@ -211,7 +212,7 @@ namespace VideoBatchMerger.ScriptBatch
 				Text = "支持动态字幕 / 滚动字幕\n粒子特效 / 动态边框 / 元素\n云端上新自动实时同步",
 				Width = 172,
 				Height = 52,
-				ForeColor = Color.FromArgb(100, 116, 139),
+				ForeColor = TextMuted,
 				Font = new Font("Microsoft YaHei UI", 7.5f),
 				Margin = new Padding(4, 6, 0, 0)
 			};
@@ -281,7 +282,7 @@ namespace VideoBatchMerger.ScriptBatch
 				Padding = new Padding(8, 0, 0, 0)
 			};
 			btn.FlatAppearance.BorderSize = 0;
-			btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(28, 40, 64);
+			btn.FlatAppearance.MouseOverBackColor = CardAltBg;
 			return btn;
 		}
 
@@ -361,8 +362,8 @@ namespace VideoBatchMerger.ScriptBatch
 
 			_txtCloudCode = new TextBox
 			{
-				Width = 148,
-				BackColor = DarkBg,
+				Width = 124,
+				BackColor = UiAppearanceManager.Palette.InputBg,
 				ForeColor = TextWhite,
 				BorderStyle = BorderStyle.FixedSingle,
 				Margin = new Padding(0, 4, 6, 0)
@@ -444,7 +445,7 @@ namespace VideoBatchMerger.ScriptBatch
 			};
 			barRight.Controls.Add(btnClearAll);
 
-			var btnClearFx = MakeFlatBtn("清空特效", Color.FromArgb(68, 28, 36), Color.FromArgb(252, 165, 165), 74, 28);
+			var btnClearFx = MakeFlatBtn("清空特效", UiAppearanceManager.Palette.SemanticDanger, Color.White, 74, 28);
 			btnClearFx.Margin = new Padding(0, 2, 6, 0);
 			btnClearFx.Click += (_, _) =>
 			{
@@ -503,7 +504,7 @@ namespace VideoBatchMerger.ScriptBatch
 			{
 				Text = "启用云端字幕 (S/O/C)",
 				AutoSize = true,
-				ForeColor = Color.FromArgb(96, 165, 250),
+				ForeColor = UiAppearanceManager.Palette.SemanticInfo,
 				Font = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Bold),
 				Location = new Point(0, 1)
 			};
@@ -540,7 +541,7 @@ namespace VideoBatchMerger.ScriptBatch
 			// Slot 2: 粒子特效
 			var cPart = MakeSlotBox();
 			var cPartTop = new Panel { Dock = DockStyle.Top, Height = 22 };
-			cPartTop.Controls.Add(new Label { Text = "✨ 粒子特效", AutoSize = true, ForeColor = Color.FromArgb(147, 197, 253), Font = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Bold), Location = new Point(0, 2) });
+			cPartTop.Controls.Add(new Label { Text = "✨ 粒子特效", AutoSize = true, ForeColor = UiAppearanceManager.Palette.SemanticInfo, Font = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Bold), Location = new Point(0, 2) });
 			cPartTop.Controls.Add(MakeSlotClearBtn(() =>
 			{
 				_settings.CloudStyle.ParticleCode = string.Empty;
@@ -557,7 +558,7 @@ namespace VideoBatchMerger.ScriptBatch
 			// Slot 3: 动态边框
 			var cBord = MakeSlotBox();
 			var cBordTop = new Panel { Dock = DockStyle.Top, Height = 22 };
-			cBordTop.Controls.Add(new Label { Text = "🖼️ 动态边框", AutoSize = true, ForeColor = Color.FromArgb(52, 211, 153), Font = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Bold), Location = new Point(0, 2) });
+			cBordTop.Controls.Add(new Label { Text = "🖼️ 动态边框", AutoSize = true, ForeColor = UiAppearanceManager.Palette.SemanticSuccess, Font = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Bold), Location = new Point(0, 2) });
 			cBordTop.Controls.Add(MakeSlotClearBtn(() =>
 			{
 				_settings.CloudStyle.BorderCode = string.Empty;
@@ -574,7 +575,7 @@ namespace VideoBatchMerger.ScriptBatch
 			// Slot 4: 动画元素
 			var cElem = MakeSlotBox();
 			var cElemTop = new Panel { Dock = DockStyle.Top, Height = 22 };
-			cElemTop.Controls.Add(new Label { Text = "🎀 动画元素", AutoSize = true, ForeColor = Color.FromArgb(251, 191, 36), Font = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Bold), Location = new Point(0, 2) });
+			cElemTop.Controls.Add(new Label { Text = "🎀 动画元素", AutoSize = true, ForeColor = UiAppearanceManager.Palette.SemanticWarning, Font = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Bold), Location = new Point(0, 2) });
 			cElemTop.Controls.Add(MakeSlotClearBtn(() =>
 			{
 				_settings.CloudStyle.ElementCode = string.Empty;
@@ -607,14 +608,14 @@ namespace VideoBatchMerger.ScriptBatch
 				Margin = Padding.Empty
 			};
 
-			_btnRollbackKernel = MakeFlatBtn("↩ 回退内置", Color.FromArgb(51, 65, 85), Color.FromArgb(226, 232, 240), 76, 22);
+			_btnRollbackKernel = MakeFlatBtn("↩ 回退内置", CardAltBg, TextWhite, 76, 22);
 			_btnRollbackKernel.Font = new Font("Microsoft YaHei UI", 7.8f, FontStyle.Bold);
 			_btnRollbackKernel.Margin = new Padding(6, 0, 0, 0);
 			_btnRollbackKernel.Visible = false;
 			_btnRollbackKernel.Click += (_, _) => RollbackCloudKernel();
 			kernelOps.Controls.Add(_btnRollbackKernel);
 
-			_btnUpdateKernel = MakeFlatBtn("⬇️ 同步内核", CardAltBg, Color.FromArgb(147, 197, 253), 86, 22);
+			_btnUpdateKernel = MakeFlatBtn("⬇️ 同步内核", CardAltBg, UiAppearanceManager.Palette.SemanticInfo, 86, 22);
 			_btnUpdateKernel.Font = new Font("Microsoft YaHei UI", 7.8f, FontStyle.Bold);
 			_btnUpdateKernel.Margin = new Padding(6, 0, 0, 0);
 			_btnUpdateKernel.Click += async (_, _) => await UpdateCloudKernelAsync();
@@ -633,7 +634,7 @@ namespace VideoBatchMerger.ScriptBatch
 			_lblCloudStatus = new Label
 			{
 				Dock = DockStyle.Fill,
-				ForeColor = Color.FromArgb(125, 211, 252),
+				ForeColor = UiAppearanceManager.Palette.SemanticInfo,
 				Font = new Font("Microsoft YaHei UI", 8f),
 				Text = "💡 点击【复制编号】选好款式后点【✓ 确认应用】，即可在前台右侧「✨ 云端特效微调」中边看 9:16 预览边滑杆调节位置/大小/透明度！",
 				AutoEllipsis = true,
@@ -672,7 +673,7 @@ namespace VideoBatchMerger.ScriptBatch
 			{
 				DropDownStyle = ComboBoxStyle.DropDownList,
 				Width = 120,
-				BackColor = CardBg,
+				BackColor = UiAppearanceManager.Palette.InputBg,
 				ForeColor = TextWhite,
 				FlatStyle = FlatStyle.Flat,
 				Margin = new Padding(0, 3, 6, 0)
@@ -683,7 +684,7 @@ namespace VideoBatchMerger.ScriptBatch
 			_txtListQuery = new TextBox
 			{
 				Width = 220,
-				BackColor = CardBg,
+				BackColor = UiAppearanceManager.Palette.InputBg,
 				ForeColor = TextWhite,
 				BorderStyle = BorderStyle.FixedSingle,
 				Margin = new Padding(0, 4, 6, 0)
@@ -1070,13 +1071,13 @@ namespace VideoBatchMerger.ScriptBatch
 			if (rt.IsReady)
 			{
 				_lblCloudEngineState.Text = "● Skia 渲染就绪";
-				_lblCloudEngineState.ForeColor = AccentGreen;
+				_lblCloudEngineState.ForeColor = UiAppearanceManager.Palette.SemanticSuccess;
 				_btnInstallCanvas.Visible = false;
 			}
 			else
 			{
 				_lblCloudEngineState.Text = "● 缺少字幕渲染引擎";
-				_lblCloudEngineState.ForeColor = Color.FromArgb(251, 191, 36);
+				_lblCloudEngineState.ForeColor = UiAppearanceManager.Palette.SemanticWarning;
 				_btnInstallCanvas.Visible = true;
 			}
 
@@ -1085,7 +1086,7 @@ namespace VideoBatchMerger.ScriptBatch
 			{
 				string tag = ks.IsHotUpdated ? "热更" : "内置";
 				_lblKernelVersion.Text = $"内核 v{ks.EngineVersion} ({tag})";
-				_lblKernelVersion.ForeColor = ks.IsHotUpdated ? Color.FromArgb(56, 189, 248) : TextMuted;
+				_lblKernelVersion.ForeColor = ks.IsHotUpdated ? UiAppearanceManager.Palette.SemanticInfo : TextMuted;
 			}
 			if (_btnRollbackKernel != null)
 			{
@@ -1104,7 +1105,7 @@ namespace VideoBatchMerger.ScriptBatch
 				{
 					_btnUpdateKernel.Text = "⬇️ 同步内核";
 					_btnUpdateKernel.BackColor = CardAltBg;
-					_btnUpdateKernel.ForeColor = Color.FromArgb(147, 197, 253);
+					_btnUpdateKernel.ForeColor = UiAppearanceManager.Palette.SemanticInfo;
 				}
 			}
 		}
@@ -1193,7 +1194,7 @@ namespace VideoBatchMerger.ScriptBatch
 		{
 			if (InvokeRequired) { BeginInvoke(new Action(() => SetCloudStatus(msg, isError))); return; }
 			_lblCloudStatus.Text = msg;
-			_lblCloudStatus.ForeColor = isError ? Color.FromArgb(248, 113, 113) : Color.FromArgb(125, 211, 252);
+			_lblCloudStatus.ForeColor = isError ? UiAppearanceManager.Palette.SemanticDanger : UiAppearanceManager.Palette.SemanticInfo;
 		}
 
 		private Panel MakeSlotBox()
@@ -1222,7 +1223,7 @@ namespace VideoBatchMerger.ScriptBatch
 				Cursor = Cursors.Hand
 			};
 			b.FlatAppearance.BorderSize = 0;
-			b.FlatAppearance.MouseOverBackColor = Color.FromArgb(51, 65, 85);
+			b.FlatAppearance.MouseOverBackColor = CardAltBg;
 			b.Click += (_, _) => onClick();
 			return b;
 		}
@@ -1257,6 +1258,7 @@ namespace VideoBatchMerger.ScriptBatch
 				var card = BuildPresetCard(preset);
 				_galleryFlow.Controls.Add(card);
 			}
+			UiAppearanceManager.ApplyToCustomSubtree(_galleryFlow);
 		}
 
 		private Panel BuildPresetCard(SubtitlePreset preset)
@@ -1290,7 +1292,7 @@ namespace VideoBatchMerger.ScriptBatch
 				Dock = DockStyle.Top,
 				Height = 20,
 				Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold),
-				ForeColor = Color.White,
+				ForeColor = TextWhite,
 				AutoEllipsis = true
 			};
 			infoPanel.Controls.Add(lblName);

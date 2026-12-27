@@ -434,6 +434,7 @@ namespace VideoBatchMerger
 			string typeName = c.GetType().Name;
 			if (typeName.IndexOf("WebView", StringComparison.OrdinalIgnoreCase) >= 0 ||
 			    typeName.IndexOf("PreviewBox", StringComparison.OrdinalIgnoreCase) >= 0 ||
+			    typeName.IndexOf("MiniSubtitleBox", StringComparison.OrdinalIgnoreCase) >= 0 ||
 			    typeName.IndexOf("CanvasControl", StringComparison.OrdinalIgnoreCase) >= 0)
 				return true;
 			if (c.Tag is string tag && tag.IndexOf("keep-dark", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -502,7 +503,7 @@ namespace VideoBatchMerger
 			double lum = PerceivedLuminance(c);
 			int sat = ColorSaturation(c);
 			// 深蓝黑/暗藏青/深灰等背景色（如 #080C15 ~ #263858）
-			return lum < 75 && sat < 58;
+			return lum < 78 && sat < 72;
 		}
 
 		private static bool IsStrongAccentBackground(Color c)
@@ -674,7 +675,7 @@ namespace VideoBatchMerger
 		/// <summary>
 		/// 供弹窗（Dialog）打开前一键套用当前主题与字号
 		/// </summary>
-		public static void ApplyToForm(Form form)
+		public static void ApplyToForm(Form form, bool applyFontScaling = true)
 		{
 			if (form == null || form.IsDisposed) return;
 			EnsureLoaded();
@@ -686,7 +687,7 @@ namespace VideoBatchMerger
 				if (IsDarkNeutralBackground(b.BaseBackColor) || !pal.IsDark)
 					form.BackColor = pal.CanvasBg;
 				form.ForeColor = pal.TextPrimary;
-				ApplyNode(form, pal, isCustomPanel: true);
+				ApplyNode(form, pal, isCustomPanel: true, applyFontScaling: applyFontScaling);
 			}
 			finally
 			{
@@ -788,7 +789,7 @@ namespace VideoBatchMerger
 			}
 		}
 
-		private static void ApplyNode(Control c, UiThemePalette pal, bool isCustomPanel)
+		private static void ApplyNode(Control c, UiThemePalette pal, bool isCustomPanel, bool applyFontScaling = true)
 		{
 			if (c == null || c.IsDisposed) return;
 
@@ -800,7 +801,7 @@ namespace VideoBatchMerger
 			}
 
 			var b = CaptureBaseline(c);
-			ApplyFontAndRowMetrics(c, b);
+			if (applyFontScaling) ApplyFontAndRowMetrics(c, b);
 
 			if (c is DataGridView dgv)
 			{
@@ -904,11 +905,18 @@ namespace VideoBatchMerger
 			{
 				if (b.BaseBackColor != Color.Transparent && b.BaseBackColor != Color.Empty)
 				{
-					// 保留 1~4px 彩色语义细条（如卡片左侧竖条/顶部强调线）
-					bool isThinAccentStrip = (c.Width <= 6 || c.Height <= 4) && ColorSaturation(b.BaseBackColor) >= 40;
+					// 保留 1~4px 亮彩色语义细条（如卡片左侧竖条/顶部强调线）；深色暗蓝分割条/边框线则跟随主题边框色
+					bool isThinAccentStrip = (c.Width <= 6 || c.Height <= 4)
+						&& ColorSaturation(b.BaseBackColor) >= 75
+						&& PerceivedLuminance(b.BaseBackColor) >= 80;
+					bool isThinDividerOrSplitter = (c.Width <= 8 || c.Height <= 4) && !isThinAccentStrip;
 					if (isThinAccentStrip)
 					{
 						c.BackColor = b.BaseBackColor;
+					}
+					else if (isThinDividerOrSplitter && (IsDarkNeutralBackground(b.BaseBackColor) || (!pal.IsDark && PerceivedLuminance(b.BaseBackColor) < 110)))
+					{
+						c.BackColor = c.Width <= 8 && c.Height > 40 ? pal.SplitterBg : pal.Border;
 					}
 					else if (!pal.IsDark && TryMapTintedDarkControl(b.BaseBackColor, pal, out Color tBg, out Color tFg, out _))
 					{
@@ -935,7 +943,7 @@ namespace VideoBatchMerger
 
 			foreach (Control child in c.Controls)
 			{
-				ApplyNode(child, pal, isCustomPanel);
+				ApplyNode(child, pal, isCustomPanel, applyFontScaling);
 			}
 		}
 
@@ -944,7 +952,16 @@ namespace VideoBatchMerger
 			// 如果是强强调实色按钮（科技蓝、翠绿、警戒红、橙、紫），在所有主题下都保持醒目实色 + 纯白字
 			if (IsStrongAccentBackground(b.BaseBackColor))
 			{
-				btn.BackColor = b.BaseBackColor;
+				Color accentBg = b.BaseBackColor;
+				// 避免浅荧光绿/浅天蓝底色配纯白字发虚，自动压深至高对比实色
+				if (PerceivedLuminance(accentBg) > 132)
+				{
+					accentBg = Color.FromArgb(
+						(int)(accentBg.R * 0.62),
+						(int)(accentBg.G * 0.62),
+						(int)(accentBg.B * 0.62));
+				}
+				btn.BackColor = accentBg;
 				btn.ForeColor = Color.White;
 				if (b.HasFlatBorderColor)
 				{

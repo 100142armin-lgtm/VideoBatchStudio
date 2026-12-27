@@ -176,15 +176,15 @@ namespace VideoBatchMerger.ScriptBatch
 		private bool _isWebViewUpdating = false;
 
 		// 调色板
-		private static readonly Color BgCanvas = Color.FromArgb(10, 15, 26);
-		private static readonly Color CardBg = Color.FromArgb(17, 24, 39);
-		private static readonly Color CardBorder = Color.FromArgb(31, 41, 55);
-		private static readonly Color InputBg = Color.FromArgb(24, 34, 53);
-		private static readonly Color TextPrimary = Color.FromArgb(243, 244, 246);
-		private static readonly Color TextMuted = Color.FromArgb(156, 163, 175);
-		private static readonly Color AccentBlue = Color.FromArgb(59, 130, 246);
-		private static readonly Color AccentYellow = Color.FromArgb(245, 158, 11);
-		private static readonly Color AccentGreen = Color.FromArgb(16, 185, 129);
+		private static Color BgCanvas => UiAppearanceManager.Palette.CanvasBg;
+		private static Color CardBg => UiAppearanceManager.Palette.CardBg;
+		private static Color CardBorder => UiAppearanceManager.Palette.CardAltBg;
+		private static Color InputBg => UiAppearanceManager.Palette.InputBg;
+		private static Color TextPrimary => UiAppearanceManager.Palette.TextPrimary;
+		private static Color TextMuted => UiAppearanceManager.Palette.TextMuted;
+		private static Color AccentBlue => UiAppearanceManager.Palette.AccentPrimary;
+		private static Color AccentYellow => UiAppearanceManager.Palette.SemanticWarning;
+		private static Color AccentGreen => UiAppearanceManager.Palette.SemanticSuccess;
 		private static readonly Color AccentOrange = Color.FromArgb(234, 88, 12);
 
 		public ScriptBatchStudioPanel(MainForm mainForm)
@@ -357,7 +357,7 @@ namespace VideoBatchMerger.ScriptBatch
 			var splitter = new Panel
 			{
 				Cursor = Cursors.VSplit,
-				BackColor = Color.FromArgb(30, 41, 59)
+				BackColor = UiAppearanceManager.Palette.Border
 			};
 			// 中间绘制三个小圆点作为抓手提示
 			splitter.Paint += (s, e) =>
@@ -365,14 +365,14 @@ namespace VideoBatchMerger.ScriptBatch
 				var p = (Panel)s;
 				int cx = p.Width / 2;
 				int cy = p.Height / 2;
-				using var dotBrush = new SolidBrush(Color.FromArgb(148, 163, 184));
+				using var dotBrush = new SolidBrush(UiAppearanceManager.Palette.TextMuted);
 				for (int i = -1; i <= 1; i++)
 				{
 					e.Graphics.FillEllipse(dotBrush, cx - 1.5f, cy + i * 8 - 1.5f, 3, 3);
 				}
 			};
-			splitter.MouseEnter += (s, _) => { var p = (Panel)s; if (!p.Capture) p.BackColor = Color.FromArgb(51, 65, 85); };
-			splitter.MouseLeave += (s, _) => { var p = (Panel)s; if (!p.Capture) p.BackColor = Color.FromArgb(30, 41, 59); };
+			splitter.MouseEnter += (s, _) => { var p = (Panel)s; if (!p.Capture) p.BackColor = UiAppearanceManager.Palette.BorderStrong; };
+			splitter.MouseLeave += (s, _) => { var p = (Panel)s; if (!p.Capture) p.BackColor = UiAppearanceManager.Palette.Border; };
 			return splitter;
 		}
 

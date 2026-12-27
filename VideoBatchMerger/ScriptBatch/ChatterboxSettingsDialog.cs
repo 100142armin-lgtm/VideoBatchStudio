@@ -21,7 +21,7 @@ namespace VideoBatchMerger.ScriptBatch
         private readonly TextBox _log;
         private CancellationTokenSource _installation;
         private string _referencePath;
-        private readonly Color _input = Color.FromArgb(15, 23, 42);
+        private static Color InputBg => UiAppearanceManager.Palette.InputBg;
 
         public ChatterboxSettingsDialog(ScriptBatchSettings settings)
         {
@@ -31,10 +31,10 @@ namespace VideoBatchMerger.ScriptBatch
             Size = new Size(690, 790);
             MinimumSize = new Size(580, 670);
             StartPosition = FormStartPosition.CenterParent;
-            BackColor = Color.FromArgb(20, 31, 52);
-            ForeColor = Color.White;
+            BackColor = UiAppearanceManager.Palette.CanvasBg;
+            ForeColor = UiAppearanceManager.Palette.TextPrimary;
             Font = new Font("Microsoft YaHei UI", 9f);
-            var content = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 13 };
+            var content = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 13, AutoScroll = true };
             content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             Controls.Add(content);
             _status = new Label { AutoSize = true, MaximumSize = new Size(610, 0), Margin = new Padding(0, 0, 0, 10) };
@@ -48,7 +48,7 @@ namespace VideoBatchMerger.ScriptBatch
             actions.Controls.Add(cancel);
             content.Controls.Add(actions);
             content.Controls.Add(Label("声音参考（可选）：默认音色可直接使用。欧葡 / 巴葡口音由参考声音引导。"));
-            _reference = new TextBox { ReadOnly = true, Dock = DockStyle.Fill, BackColor = _input, ForeColor = Color.White };
+            _reference = new TextBox { ReadOnly = true, Dock = DockStyle.Fill, BackColor = InputBg, ForeColor = UiAppearanceManager.Palette.TextPrimary };
             content.Controls.Add(_reference);
             var references = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
             var choose = Button("选择参考声音…", 145);
@@ -78,7 +78,7 @@ namespace VideoBatchMerger.ScriptBatch
             content.Controls.Add(Label("建议：6–12 秒清晰单人干声，不带配乐。软件会保存前 12 秒，不上传该文件。"));
             var tuning = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
             tuning.Controls.Add(Label("表现预设："));
-            var preset = new ComboBox { Width = 145, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = _input, ForeColor = Color.White };
+            var preset = new ComboBox { Width = 145, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = InputBg, ForeColor = UiAppearanceManager.Palette.TextPrimary };
             preset.Items.AddRange(new object[] { "温暖自然", "坚定有力", "庄重沉稳", "自定义" });
             tuning.Controls.Add(preset);
             _emotion = Number(0, 1.5m, (decimal)Math.Max(0, Math.Min(1.5, settings.ChatterboxExaggeration)));
@@ -99,7 +99,7 @@ namespace VideoBatchMerger.ScriptBatch
             content.Controls.Add(Label("情绪过高可能加快语速或降低发音稳定性。语速在主面板调节；字幕会按最终音频重新对齐。"));
             var memory = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
             memory.Controls.Add(Label("模型保留："));
-            _keepAlive = new ComboBox { Width = 165, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = _input, ForeColor = Color.White };
+            _keepAlive = new ComboBox { Width = 165, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = InputBg, ForeColor = UiAppearanceManager.Palette.TextPrimary };
             _keepAlive.Items.AddRange(new object[] { "空闲 3 分钟后释放", "空闲 15 分钟后释放", "空闲 30 分钟后释放" });
             _keepAlive.SelectedIndex = settings.ChatterboxKeepAliveMinutes == 3 ? 0 : settings.ChatterboxKeepAliveMinutes == 30 ? 2 : 1;
             memory.Controls.Add(_keepAlive);
@@ -113,7 +113,7 @@ namespace VideoBatchMerger.ScriptBatch
             for (int i = 0; i < 10; i++) content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             _log = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical,
-                BackColor = _input, ForeColor = Color.FromArgb(180, 212, 245), MinimumSize = new Size(0, 150), WordWrap = true };
+                BackColor = InputBg, ForeColor = UiAppearanceManager.Palette.TextSecondary, MinimumSize = new Size(0, 150), WordWrap = true };
             content.Controls.Add(_log);
             content.Controls.Add(Label("快速试听只生成声音；相同参数直接复用缓存。保留模型可加快连续调试；完整成片仍会对齐字幕。"));
             _save = Button("保存设置", 130);
@@ -140,21 +140,22 @@ namespace VideoBatchMerger.ScriptBatch
                 if (_installation != null) { _installation.Cancel(); e.Cancel = true; }
             };
             UpdateStatus();
+            UiAppearanceManager.ApplyToForm(this);
         }
 
         private Label Label(string text) => new Label { Text = text, AutoSize = true, MaximumSize = new Size(610, 0),
-            ForeColor = Color.FromArgb(200, 214, 233), Margin = new Padding(0, 8, 0, 8) };
+            ForeColor = UiAppearanceManager.Palette.TextSecondary, Margin = new Padding(0, 8, 0, 8) };
         private Button Button(string text, int width) => new Button { Text = text, Width = width, Height = 34,
-            FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(37, 75, 130), ForeColor = Color.White, Margin = new Padding(0, 3, 8, 3) };
+            FlatStyle = FlatStyle.Flat, BackColor = UiAppearanceManager.Palette.AccentPrimary, ForeColor = Color.White, Margin = new Padding(0, 3, 8, 3) };
         private NumericUpDown Number(decimal min, decimal max, decimal value) => new NumericUpDown
         { Minimum = min, Maximum = max, Value = value, DecimalPlaces = 2, Increment = 0.05m,
-            Width = 72, BackColor = _input, ForeColor = Color.White, Margin = new Padding(0, 8, 8, 0) };
+            Width = 72, BackColor = InputBg, ForeColor = UiAppearanceManager.Palette.TextPrimary, Margin = new Padding(0, 8, 8, 0) };
 
         private void UpdateStatus()
         {
             _status.Text = ChatterboxEngine.IsInstalled ? "● 本地模型已安装 · Chatterbox Multilingual V3 · PerTh 音频水印已启用"
                 : "● 本地模型尚未安装 · 需要 64 位 Windows，NVIDIA GPU 推荐 8GB 显存";
-            _status.ForeColor = ChatterboxEngine.IsInstalled ? Color.LightGreen : Color.Gold;
+            _status.ForeColor = ChatterboxEngine.IsInstalled ? UiAppearanceManager.Palette.SemanticSuccess : UiAppearanceManager.Palette.SemanticWarning;
             _reference.Text = string.IsNullOrEmpty(_referencePath) ? "模型默认音色" : _referencePath;
         }
 

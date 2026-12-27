@@ -17,15 +17,15 @@ namespace VideoBatchMerger.ScriptBatch
 		private Button _btnClearAll;
 		private ProgressBar _progress;
 
-		private static readonly Color DarkBg = Color.FromArgb(15, 23, 42);
-		private static readonly Color CardBg = Color.FromArgb(30, 41, 59);
-		private static readonly Color GridBg = Color.FromArgb(20, 27, 45);
-		private static readonly Color TextWhite = Color.FromArgb(248, 250, 252);
-		private static readonly Color TextMuted = Color.FromArgb(148, 163, 184);
-		private static readonly Color AccentBlue = Color.FromArgb(59, 130, 246);
-		private static readonly Color AccentGreen = Color.FromArgb(16, 185, 129);
-		private static readonly Color AccentRed = Color.FromArgb(239, 68, 68);
-		private static readonly Color AccentYellow = Color.FromArgb(245, 158, 11);
+		private static Color DarkBg => UiAppearanceManager.Palette.CanvasBg;
+		private static Color CardBg => UiAppearanceManager.Palette.InputBg;
+		private static Color GridBg => UiAppearanceManager.Palette.CardBg;
+		private static Color TextWhite => UiAppearanceManager.Palette.TextPrimary;
+		private static Color TextMuted => UiAppearanceManager.Palette.TextMuted;
+		private static Color AccentBlue => UiAppearanceManager.Palette.AccentPrimary;
+		private static Color AccentGreen => UiAppearanceManager.Palette.SemanticSuccess;
+		private static Color AccentRed => UiAppearanceManager.Palette.SemanticDanger;
+		private static Color AccentYellow => UiAppearanceManager.Palette.SemanticWarning;
 
 		public ElevenLabsKeyDialog()
 		{
@@ -41,6 +41,7 @@ namespace VideoBatchMerger.ScriptBatch
 			ShowIcon = false;
 
 			InitializeComponents();
+			UiAppearanceManager.ApplyToForm(this);
 			RefreshGrid();
 			UpdateSummary();
 		}
@@ -230,7 +231,7 @@ namespace VideoBatchMerger.ScriptBatch
 				MessageBox.Show("密钥池已成功保存到本地！", "保存成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
 			};
 
-			_btnClearAll = CreateButton("🗑️ 清空所有密钥", Color.FromArgb(71, 85, 105), Color.White, 130);
+			_btnClearAll = CreateButton("🗑️ 清空所有密钥", UiAppearanceManager.Palette.CardAltBg, TextWhite, 130);
 			_btnClearAll.Click += (_, _) =>
 			{
 				if (MessageBox.Show("确定要清空密钥池中的全部密钥吗？此操作无法恢复。", "警告", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
@@ -328,7 +329,9 @@ namespace VideoBatchMerger.ScriptBatch
 				_grid.Rows[r].Cells[2].Style.ForeColor = statusColor;
 				if (isPrimary)
 				{
-					_grid.Rows[r].DefaultCellStyle.BackColor = Color.FromArgb(17, 34, 60);
+					_grid.Rows[r].DefaultCellStyle.BackColor = UiAppearanceManager.IsDarkMode
+						? Color.FromArgb(17, 34, 60)
+						: UiAppearanceManager.Palette.RowOddBg;
 				}
 			}
 		}

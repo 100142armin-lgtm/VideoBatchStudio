@@ -12,12 +12,12 @@ namespace VideoBatchMerger.CloudStyle
 	/// </summary>
 	public sealed class CloudFxInspectorControl : FlowLayoutPanel
 	{
-		private static readonly Color BgCard = Color.FromArgb(20, 27, 44);
-		private static readonly Color BgSubCard = Color.FromArgb(24, 34, 54);
-		private static readonly Color BorderCol = Color.FromArgb(41, 55, 84);
-		private static readonly Color AccentBlue = Color.FromArgb(59, 130, 246);
-		private static readonly Color TextPrimary = Color.FromArgb(243, 244, 246);
-		private static readonly Color TextMuted = Color.FromArgb(148, 163, 184);
+		private static Color BgCard => UiAppearanceManager.Palette.CardBg;
+		private static Color BgSubCard => UiAppearanceManager.Palette.CardAltBg;
+		private static Color BorderCol => UiAppearanceManager.Palette.BorderStrong;
+		private static Color AccentBlue => UiAppearanceManager.Palette.AccentPrimary;
+		private static Color TextPrimary => UiAppearanceManager.Palette.TextPrimary;
+		private static Color TextMuted => UiAppearanceManager.Palette.TextMuted;
 
 		private readonly Func<ScriptBatchSettings> _getSettings;
 		private readonly Action _onLiveChanged;
@@ -111,7 +111,7 @@ namespace VideoBatchMerger.CloudStyle
 			var btnPick = MakeBtn("☁️ 选/换云端特效", AccentBlue, Color.White, 122, 26);
 			btnPick.Click += (_, _) => _onOpenCloudPicker?.Invoke();
 
-			_btnClearAllFx = MakeBtn("🧹 清空特效", Color.FromArgb(74, 29, 38), Color.FromArgb(252, 165, 165), 84, 26);
+			_btnClearAllFx = MakeBtn("🧹 清空特效", UiAppearanceManager.Palette.SemanticDanger, Color.White, 84, 26);
 			_btnClearAllFx.Click += (_, _) =>
 			{
 				var cfg = GetCfg();
@@ -125,7 +125,7 @@ namespace VideoBatchMerger.CloudStyle
 				_onCommitted?.Invoke();
 			};
 
-			_btnResetFx = MakeBtn("↺ 复位", BorderCol, TextPrimary, 66, 26);
+			_btnResetFx = MakeBtn("↺ 复位", UiAppearanceManager.Palette.CardAltBg, TextPrimary, 66, 26);
 			_btnResetFx.Click += (_, _) =>
 			{
 				var cfg = GetCfg();
@@ -165,7 +165,7 @@ namespace VideoBatchMerger.CloudStyle
 			// 1. 云端字幕暗化蒙版开关
 			_pnlSubMask = MakeSubCard();
 			var subFlow = MakeInnerFlow();
-			var subHead = MakeHeaderRow("💬 云端字幕", Color.FromArgb(125, 211, 252), out _lblSubTitle, () =>
+			var subHead = MakeHeaderRow("💬 云端字幕", UiAppearanceManager.Palette.SemanticInfo, out _lblSubTitle, () =>
 			{
 				var cfg = GetCfg();
 				cfg.UseCloudSubtitle = false;
@@ -199,7 +199,7 @@ namespace VideoBatchMerger.CloudStyle
 			// 2. 动画元素子区
 			_pnlElement = MakeSubCard();
 			var elemFlow = MakeInnerFlow();
-			elemFlow.Controls.Add(MakeHeaderRow("🎀 动画元素", Color.FromArgb(251, 191, 36), out _lblElemTitle, () =>
+			elemFlow.Controls.Add(MakeHeaderRow("🎀 动画元素", UiAppearanceManager.Palette.SemanticWarning, out _lblElemTitle, () =>
 			{
 				var cfg = GetCfg();
 				cfg.ElementCode = cfg.ElementTitle = string.Empty;
@@ -235,7 +235,7 @@ namespace VideoBatchMerger.CloudStyle
 			var elemPresets = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 0, 0, 4) };
 			void AddElemPos(string text, int posIdx, int w = 52)
 			{
-				var b = MakeBtn(text, BorderCol, TextPrimary, w, 22);
+				var b = MakeBtn(text, UiAppearanceManager.Palette.CardBg, TextPrimary, w, 22);
 				b.Font = new Font("Microsoft YaHei UI", 7.6f);
 				b.Click += (_, _) =>
 				{
@@ -280,7 +280,7 @@ namespace VideoBatchMerger.CloudStyle
 			// 3. 粒子特效子区
 			_pnlParticle = MakeSubCard();
 			var partFlow = MakeInnerFlow();
-			partFlow.Controls.Add(MakeHeaderRow("✨ 粒子特效", Color.FromArgb(147, 197, 253), out _lblPartTitle, () =>
+			partFlow.Controls.Add(MakeHeaderRow("✨ 粒子特效", UiAppearanceManager.Palette.SemanticInfo, out _lblPartTitle, () =>
 			{
 				var cfg = GetCfg();
 				cfg.ParticleCode = cfg.ParticleTitle = string.Empty;
@@ -301,7 +301,7 @@ namespace VideoBatchMerger.CloudStyle
 
 			var partYRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0) };
 			_lblPartY = MakeSliderLabel("↕️ 中心位置 Y: 50%");
-			var btnPartCenter = MakeBtn("🎯 居中", BorderCol, TextPrimary, 54, 20);
+			var btnPartCenter = MakeBtn("🎯 居中", UiAppearanceManager.Palette.CardBg, TextPrimary, 54, 20);
 			btnPartCenter.Font = new Font("Microsoft YaHei UI", 7.4f);
 			btnPartCenter.Margin = new Padding(12, 0, 0, 0);
 			btnPartCenter.Click += (_, _) =>
@@ -348,7 +348,7 @@ namespace VideoBatchMerger.CloudStyle
 			// 4. 动态边框子区
 			_pnlBorder = MakeSubCard();
 			var bordFlow = MakeInnerFlow();
-			bordFlow.Controls.Add(MakeHeaderRow("🖼️ 动态边框", Color.FromArgb(52, 211, 153), out _lblBordTitle, () =>
+			bordFlow.Controls.Add(MakeHeaderRow("🖼️ 动态边框", UiAppearanceManager.Palette.SemanticSuccess, out _lblBordTitle, () =>
 			{
 				var cfg = GetCfg();
 				cfg.BorderCode = cfg.BorderTitle = string.Empty;
@@ -504,7 +504,7 @@ namespace VideoBatchMerger.CloudStyle
 				Height = 20,
 				FlatStyle = FlatStyle.Flat,
 				BackColor = BgCard,
-				ForeColor = Color.FromArgb(248, 113, 113),
+				ForeColor = UiAppearanceManager.Palette.SemanticDanger,
 				Font = new Font("Microsoft YaHei UI", 7.4f, FontStyle.Bold),
 				Cursor = Cursors.Hand
 			};

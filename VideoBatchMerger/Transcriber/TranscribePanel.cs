@@ -677,10 +677,11 @@ internal sealed class TranscribePanel : UserControl
 			Graphics g = e.Graphics;
 			g.SmoothingMode = SmoothingMode.AntiAlias;
 			Rectangle bounds = new Rectangle(0, 0, b.Width - 1, b.Height - 1);
+			var pal = UiAppearanceManager.Palette;
 			bool isActive = (b.Tag as string) == "active";
-			Color bg = isActive ? Color.FromArgb(20, 36, 64) : Color.FromArgb(14, 21, 37);
-			Color border = isActive ? CyanNeon : Color.FromArgb(30, 48, 80);
-			Color fore = isActive ? CyanNeon : TextMuted;
+			Color bg = isActive ? pal.AccentPrimary : pal.CardAltBg;
+			Color border = isActive ? pal.AccentPrimary : pal.BorderStrong;
+			Color fore = isActive ? Color.White : pal.TextSecondary;
 
 			using var path = CreateRoundedPath(bounds, 4);
 			using var brush = new SolidBrush(bg);
@@ -1963,24 +1964,29 @@ internal sealed class TranscribePanel : UserControl
 			g.SmoothingMode = SmoothingMode.AntiAlias;
 			Rectangle bounds = new Rectangle(0, 0, b.Width - 1, b.Height - 1);
 
+			var pal = UiAppearanceManager.Palette;
+			Color curBg = b.BackColor;
+			Color curFg = b.ForeColor;
+			bool isDarkBg = (0.299 * curBg.R + 0.587 * curBg.G + 0.114 * curBg.B) < 128;
+
 			Color topGrad, botGrad, borderColor;
 			if (isPressed)
 			{
-				topGrad = ControlPaint.Dark(baseColor, 0.2f);
-				botGrad = baseColor;
-				borderColor = CyanNeon;
+				topGrad = ControlPaint.Dark(curBg, 0.12f);
+				botGrad = curBg;
+				borderColor = pal.BorderFocus;
 			}
 			else if (isHover)
 			{
-				topGrad = ControlPaint.Light(baseColor, 0.3f);
-				botGrad = baseColor;
-				borderColor = CyanNeon;
+				topGrad = isDarkBg ? ControlPaint.Light(curBg, 0.22f) : ControlPaint.Dark(curBg, 0.04f);
+				botGrad = isDarkBg ? curBg : ControlPaint.Dark(curBg, 0.08f);
+				borderColor = pal.BorderFocus;
 			}
 			else
 			{
-				topGrad = ControlPaint.Light(baseColor, 0.15f);
-				botGrad = ControlPaint.Dark(baseColor, 0.1f);
-				borderColor = Color.FromArgb(baseColor.R / 2, baseColor.G / 2 + 30, baseColor.B / 2 + 50);
+				topGrad = isDarkBg ? ControlPaint.Light(curBg, 0.12f) : curBg;
+				botGrad = isDarkBg ? ControlPaint.Dark(curBg, 0.08f) : ControlPaint.Dark(curBg, 0.03f);
+				borderColor = pal.BorderStrong;
 			}
 
 			using var path = CreateRoundedPath(bounds, 5);
@@ -1989,8 +1995,9 @@ internal sealed class TranscribePanel : UserControl
 				g.FillPath(lgb, path);
 			}
 
-			using (var specPen = new Pen(Color.FromArgb(50, 255, 255, 255), 1f))
+			if (isDarkBg)
 			{
+				using var specPen = new Pen(Color.FromArgb(50, 255, 255, 255), 1f);
 				g.DrawLine(specPen, bounds.Left + 3, bounds.Top + 1, bounds.Right - 3, bounds.Top + 1);
 			}
 
@@ -1999,7 +2006,7 @@ internal sealed class TranscribePanel : UserControl
 				g.DrawPath(borderPen, path);
 			}
 
-			TextRenderer.DrawText(g, b.Text, b.Font, bounds, Color.White,
+			TextRenderer.DrawText(g, b.Text, b.Font, bounds, curFg,
 				TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 		};
 

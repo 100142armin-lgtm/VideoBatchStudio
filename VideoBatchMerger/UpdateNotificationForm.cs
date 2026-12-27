@@ -220,6 +220,7 @@ internal sealed class UpdateNotificationForm : Form
 		contentPanel.BringToFront();
 		FormClosing += OnFormClosing;
 		KeyDown += (s, e) => { if (!_isUpdating && e.KeyCode == Keys.Escape) Close(); };
+		UiAppearanceManager.ApplyToForm(this);
 	}
 
 	private void OnFormClosing(object sender, FormClosingEventArgs e)

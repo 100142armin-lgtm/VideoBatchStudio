@@ -25,16 +25,16 @@ internal sealed class DownloaderPanel : UserControl
 	private CancellationTokenSource _cts;
 	private bool _isDownloading;
 
-	// 配色系统（深空科技矩阵暗夜主题）
-	private static readonly Color BgCanvas = Color.FromArgb(10, 15, 26);
-	private static readonly Color CardBg = Color.FromArgb(17, 26, 44);
-	private static readonly Color CardAltBg = Color.FromArgb(14, 21, 37);
-	private static readonly Color CardBorder = Color.FromArgb(32, 50, 82);
-	private static readonly Color InputBg = Color.FromArgb(9, 14, 24);
-	private static readonly Color TextPrimary = Color.FromArgb(241, 245, 249);
-	private static readonly Color TextMuted = Color.FromArgb(148, 163, 184);
-	private static readonly Color CyanNeon = Color.FromArgb(56, 189, 248);
-	private static readonly Color EmeraldNeon = Color.FromArgb(52, 211, 153);
+	// 配色系统（动态跟随三大高清主题色板）
+	private static Color BgCanvas => UiAppearanceManager.Palette.CanvasBg;
+	private static Color CardBg => UiAppearanceManager.Palette.CardBg;
+	private static Color CardAltBg => UiAppearanceManager.Palette.CardAltBg;
+	private static Color CardBorder => UiAppearanceManager.Palette.Border;
+	private static Color InputBg => UiAppearanceManager.Palette.InputBg;
+	private static Color TextPrimary => UiAppearanceManager.Palette.TextPrimary;
+	private static Color TextMuted => UiAppearanceManager.Palette.TextMuted;
+	private static Color CyanNeon => UiAppearanceManager.Palette.SemanticInfo;
+	private static Color EmeraldNeon => UiAppearanceManager.Palette.SemanticSuccess;
 
 	// UI 控件
 	private Label _envBadgeTitle;
@@ -793,24 +793,29 @@ internal sealed class DownloaderPanel : UserControl
 			g.SmoothingMode = SmoothingMode.AntiAlias;
 			Rectangle bounds = new Rectangle(0, 0, b.Width - 1, b.Height - 1);
 
+			var pal = UiAppearanceManager.Palette;
+			Color curBg = b.BackColor;
+			Color curFg = b.ForeColor;
+			bool isDarkBg = (0.299 * curBg.R + 0.587 * curBg.G + 0.114 * curBg.B) < 128;
+
 			Color topGrad, botGrad, borderColor;
 			if (isPressed)
 			{
-				topGrad = ControlPaint.Dark(baseColor, 0.2f);
-				botGrad = baseColor;
-				borderColor = CyanNeon;
+				topGrad = ControlPaint.Dark(curBg, 0.12f);
+				botGrad = curBg;
+				borderColor = pal.BorderFocus;
 			}
 			else if (isHover)
 			{
-				topGrad = ControlPaint.Light(baseColor, 0.3f);
-				botGrad = baseColor;
-				borderColor = CyanNeon;
+				topGrad = isDarkBg ? ControlPaint.Light(curBg, 0.22f) : ControlPaint.Dark(curBg, 0.04f);
+				botGrad = isDarkBg ? curBg : ControlPaint.Dark(curBg, 0.08f);
+				borderColor = pal.BorderFocus;
 			}
 			else
 			{
-				topGrad = ControlPaint.Light(baseColor, 0.15f);
-				botGrad = ControlPaint.Dark(baseColor, 0.1f);
-				borderColor = Color.FromArgb(baseColor.R / 2, baseColor.G / 2 + 30, baseColor.B / 2 + 50);
+				topGrad = isDarkBg ? ControlPaint.Light(curBg, 0.12f) : curBg;
+				botGrad = isDarkBg ? ControlPaint.Dark(curBg, 0.08f) : ControlPaint.Dark(curBg, 0.03f);
+				borderColor = pal.BorderStrong;
 			}
 
 			using var path = CreateRoundedPath(bounds, 5);
@@ -819,8 +824,9 @@ internal sealed class DownloaderPanel : UserControl
 				g.FillPath(lgb, path);
 			}
 
-			using (var specPen = new Pen(Color.FromArgb(50, 255, 255, 255), 1f))
+			if (isDarkBg)
 			{
+				using var specPen = new Pen(Color.FromArgb(50, 255, 255, 255), 1f);
 				g.DrawLine(specPen, bounds.Left + 3, bounds.Top + 1, bounds.Right - 3, bounds.Top + 1);
 			}
 
@@ -829,7 +835,7 @@ internal sealed class DownloaderPanel : UserControl
 				g.DrawPath(borderPen, path);
 			}
 
-			TextRenderer.DrawText(g, b.Text, b.Font, bounds, Color.White,
+			TextRenderer.DrawText(g, b.Text, b.Font, bounds, curFg,
 				TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 		};
 

@@ -24,18 +24,20 @@ namespace VideoBatchMerger
 			InitializeUi();
 			LoadFromPlan();
 			UpdatePreview();
+			UiAppearanceManager.ApplyToForm(this);
 		}
 
 		private void InitializeUi()
 		{
+			var pal = UiAppearanceManager.Palette;
 			this.Text = "🎨 视频标题样式与位置高级微调";
 			this.FormBorderStyle = FormBorderStyle.FixedDialog;
 			this.MaximizeBox = false;
 			this.MinimizeBox = false;
 			this.StartPosition = FormStartPosition.CenterParent;
 			this.ClientSize = new Size(540, 480);
-			this.BackColor = _isDarkMode ? Color.FromArgb(20, 24, 33) : Color.FromArgb(248, 249, 250);
-			this.ForeColor = _isDarkMode ? Color.FromArgb(241, 245, 249) : Color.FromArgb(15, 23, 42);
+			this.BackColor = pal.CanvasBg;
+			this.ForeColor = pal.TextPrimary;
 			this.Font = new Font("Microsoft YaHei UI", 9f);
 
 			Label titleLabel = new Label
@@ -44,7 +46,7 @@ namespace VideoBatchMerger
 				Font = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold),
 				Location = new Point(20, 16),
 				AutoSize = true,
-				ForeColor = _isDarkMode ? Color.FromArgb(125, 211, 252) : Color.FromArgb(2, 132, 199)
+				ForeColor = pal.SemanticInfo
 			};
 			this.Controls.Add(titleLabel);
 
@@ -53,7 +55,7 @@ namespace VideoBatchMerger
 			{
 				Location = new Point(20, 50),
 				Size = new Size(500, 160),
-				BackColor = _isDarkMode ? Color.FromArgb(10, 14, 20) : Color.FromArgb(30, 41, 59),
+				BackColor = Color.FromArgb(10, 14, 20),
 				SizeMode = PictureBoxSizeMode.Zoom,
 				BorderStyle = BorderStyle.FixedSingle
 			};
@@ -67,8 +69,8 @@ namespace VideoBatchMerger
 			{
 				Location = new Point(190, y - 3),
 				Width = 330,
-				BackColor = _isDarkMode ? Color.FromArgb(30, 36, 48) : Color.White,
-				ForeColor = this.ForeColor
+				BackColor = pal.InputBg,
+				ForeColor = pal.TextPrimary
 			};
 			_subTitleBox.TextChanged += (s, e) => UpdatePreview();
 			this.Controls.Add(_subTitleBox);
@@ -82,8 +84,8 @@ namespace VideoBatchMerger
 				Location = new Point(190, y - 3),
 				Width = 330,
 				DropDownStyle = ComboBoxStyle.DropDownList,
-				BackColor = _isDarkMode ? Color.FromArgb(30, 36, 48) : Color.White,
-				ForeColor = this.ForeColor
+				BackColor = pal.InputBg,
+				ForeColor = pal.TextPrimary
 			};
 			_positionCombo.Items.AddRange(new object[]
 			{
@@ -110,14 +112,14 @@ namespace VideoBatchMerger
 				Maximum = 250m,
 				Value = 100m,
 				Increment = 5m,
-				BackColor = _isDarkMode ? Color.FromArgb(30, 36, 48) : Color.White,
-				ForeColor = this.ForeColor,
+				BackColor = pal.InputBg,
+				ForeColor = pal.TextPrimary,
 				TextAlign = HorizontalAlignment.Center
 			};
 			_fontSizeNum.ValueChanged += (s, e) => UpdatePreview();
 			this.Controls.Add(_fontSizeNum);
 
-			Label tipScale = new Label { Text = "% (范围 20%~250%，智能防溢出自动适配)", Location = new Point(290, y), AutoSize = true, ForeColor = Color.FromArgb(120, 130, 145) };
+			Label tipScale = new Label { Text = "% (范围 20%~250%，智能防溢出自动适配)", Location = new Point(290, y), AutoSize = true, ForeColor = pal.TextMuted };
 			this.Controls.Add(tipScale);
 
 			y += 38;
@@ -132,14 +134,14 @@ namespace VideoBatchMerger
 				Maximum = 300m,
 				Value = 0m,
 				Increment = 10m,
-				BackColor = _isDarkMode ? Color.FromArgb(30, 36, 48) : Color.White,
-				ForeColor = this.ForeColor,
+				BackColor = pal.InputBg,
+				ForeColor = pal.TextPrimary,
 				TextAlign = HorizontalAlignment.Center
 			};
 			_offsetYNum.ValueChanged += (s, e) => UpdatePreview();
 			this.Controls.Add(_offsetYNum);
 
-			Label tipOffset = new Label { Text = "像素 (负数向上移动，正数向下移动)", Location = new Point(290, y), AutoSize = true, ForeColor = Color.FromArgb(120, 130, 145) };
+			Label tipOffset = new Label { Text = "像素 (负数向上移动，正数向下移动)", Location = new Point(290, y), AutoSize = true, ForeColor = pal.TextMuted };
 			this.Controls.Add(tipOffset);
 
 			// OK / Cancel buttons
@@ -149,7 +151,7 @@ namespace VideoBatchMerger
 				DialogResult = DialogResult.OK,
 				Location = new Point(310, 420),
 				Size = new Size(100, 36),
-				BackColor = Color.FromArgb(14, 165, 233),
+				BackColor = pal.AccentPrimary,
 				ForeColor = Color.White,
 				FlatStyle = FlatStyle.Flat
 			};
@@ -163,8 +165,8 @@ namespace VideoBatchMerger
 				DialogResult = DialogResult.Cancel,
 				Location = new Point(420, 420),
 				Size = new Size(100, 36),
-				BackColor = _isDarkMode ? Color.FromArgb(40, 48, 64) : Color.FromArgb(226, 232, 240),
-				ForeColor = this.ForeColor,
+				BackColor = pal.CardAltBg,
+				ForeColor = pal.TextPrimary,
 				FlatStyle = FlatStyle.Flat
 			};
 			cancelBtn.FlatAppearance.BorderSize = 0;

@@ -58,6 +58,7 @@ internal sealed class ComponentSetupForm : Form
 		layout.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "ElevenLabs 是在线服务：无需本地模型，使用时填写您自己的 Key。NVIDIA 驱动由电脑厂商 / NVIDIA 安装。" });
 		Shown += async (_, _) => await ScanAsync();
 		FormClosing += (_, e) => { if (_busy) { _operation.Cancel(); e.Cancel = true; _status.Text = "正在取消；停止后可关闭窗口。"; } };
+		UiAppearanceManager.ApplyToForm(this);
 	}
 	private static Button Button(string text, int width) => new Button { Text = text, Width = width, Height = 32,
 		BackColor = Color.FromArgb(37, 75, 123), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };

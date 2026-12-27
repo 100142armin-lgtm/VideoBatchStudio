@@ -31,17 +31,17 @@ namespace VideoBatchMerger.ScriptBatch
 		private bool _isPlayingSample = false;
 		private bool _isAuditioningCloned = false;
 
-		private static readonly Color DarkBg = Color.FromArgb(15, 23, 42);
-		private static readonly Color CardBg = Color.FromArgb(30, 41, 59);
-		private static readonly Color InputBg = Color.FromArgb(20, 27, 45);
-		private static readonly Color CardBorder = Color.FromArgb(51, 65, 85);
-		private static readonly Color TextWhite = Color.FromArgb(248, 250, 252);
-		private static readonly Color TextMuted = Color.FromArgb(148, 163, 184);
-		private static readonly Color AccentBlue = Color.FromArgb(59, 130, 246);
-		private static readonly Color AccentGreen = Color.FromArgb(16, 185, 129);
-		private static readonly Color AccentRed = Color.FromArgb(239, 68, 68);
-		private static readonly Color AccentYellow = Color.FromArgb(245, 158, 11);
-		private static readonly Color AccentPurple = Color.FromArgb(168, 85, 247);
+		private static Color DarkBg => UiAppearanceManager.Palette.CanvasBg;
+		private static Color CardBg => UiAppearanceManager.Palette.CardBg;
+		private static Color InputBg => UiAppearanceManager.Palette.InputBg;
+		private static Color CardBorder => UiAppearanceManager.Palette.CardAltBg;
+		private static Color TextWhite => UiAppearanceManager.Palette.TextPrimary;
+		private static Color TextMuted => UiAppearanceManager.Palette.TextMuted;
+		private static Color AccentBlue => UiAppearanceManager.Palette.AccentPrimary;
+		private static Color AccentGreen => UiAppearanceManager.Palette.SemanticSuccess;
+		private static Color AccentRed => UiAppearanceManager.Palette.SemanticDanger;
+		private static Color AccentYellow => UiAppearanceManager.Palette.SemanticWarning;
+		private static Color AccentPurple => UiAppearanceManager.Palette.SemanticPurple;
 
 		public VoiceCloneDialog(ScriptBatchSettings settings, Action onVoiceUpdated)
 		{
@@ -59,6 +59,7 @@ namespace VideoBatchMerger.ScriptBatch
 
 			InitializeComponents();
 			RefreshGrid();
+			UiAppearanceManager.ApplyToForm(this);
 		}
 
 		private void InitializeComponents()
@@ -145,7 +146,7 @@ namespace VideoBatchMerger.ScriptBatch
 				Location = new Point(125, 67),
 				Width = 190,
 				BackColor = InputBg,
-				ForeColor = Color.White,
+				ForeColor = TextWhite,
 				BorderStyle = BorderStyle.FixedSingle,
 				Text = "神父讲道原声(本地独显版)"
 			};
@@ -224,7 +225,7 @@ namespace VideoBatchMerger.ScriptBatch
 			var pnlManual = new Panel
 			{
 				Dock = DockStyle.Fill,
-				BackColor = Color.FromArgb(24, 33, 48),
+				BackColor = CardBg,
 				Padding = new Padding(14, 8, 14, 8),
 				Margin = new Padding(0, 6, 0, 6)
 			};
@@ -280,12 +281,12 @@ namespace VideoBatchMerger.ScriptBatch
 				ColumnHeadersHeight = 34,
 				RowTemplate = { Height = 32 }
 			};
-			_grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(24, 34, 53);
-			_grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+			_grid.ColumnHeadersDefaultCellStyle.BackColor = UiAppearanceManager.Palette.TableHeaderBg;
+			_grid.ColumnHeadersDefaultCellStyle.ForeColor = TextWhite;
 			_grid.ColumnHeadersDefaultCellStyle.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
 			_grid.DefaultCellStyle.BackColor = CardBg;
 			_grid.DefaultCellStyle.ForeColor = TextWhite;
-			_grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(37, 99, 235);
+			_grid.DefaultCellStyle.SelectionBackColor = AccentBlue;
 			_grid.DefaultCellStyle.SelectionForeColor = Color.White;
 
 			var colCurrent = new DataGridViewTextBoxColumn { HeaderText = "当前状态", Width = 90, ReadOnly = true, DefaultCellStyle = { Alignment = DataGridViewContentAlignment.MiddleCenter } };
@@ -325,8 +326,8 @@ namespace VideoBatchMerger.ScriptBatch
 				Width = 55,
 				FlatStyle = FlatStyle.Flat
 			};
-			btnDel.DefaultCellStyle.BackColor = Color.FromArgb(70, 30, 30);
-			btnDel.DefaultCellStyle.ForeColor = AccentRed;
+			btnDel.DefaultCellStyle.BackColor = AccentRed;
+			btnDel.DefaultCellStyle.ForeColor = Color.White;
 
 			_grid.Columns.AddRange(colCurrent, colEngine, colName, colId, colDesc, colDate, btnSetCurrent, btnAudition, btnDel);
 			_grid.CellContentClick += async (s, e) => await OnGridCellActionAsync(e.RowIndex, e.ColumnIndex);
@@ -698,7 +699,9 @@ namespace VideoBatchMerger.ScriptBatch
 				_grid.Rows[rIdx].Tag = item;
 				if (isCurrent)
 				{
-					_grid.Rows[rIdx].DefaultCellStyle.BackColor = Color.FromArgb(20, 45, 35);
+					_grid.Rows[rIdx].DefaultCellStyle.BackColor = UiAppearanceManager.IsDarkMode
+						? Color.FromArgb(20, 45, 35)
+						: UiAppearanceManager.Palette.RowOddBg;
 				}
 				if (item.EngineType == "local_xtts")
 				{

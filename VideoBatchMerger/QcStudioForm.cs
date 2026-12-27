@@ -66,11 +66,11 @@ internal sealed class QcStudioForm : Form
 	private Button _btnRestoreCut;
 
 	private QcCutItem _selectedCutItem;
-	private readonly Color _bgColor = Color.FromArgb(16, 17, 26);
-	private readonly Color _cardBg = Color.FromArgb(23, 25, 38);
-	private readonly Color _borderColor = Color.FromArgb(42, 45, 64);
-	private readonly Color _textColor = Color.FromArgb(241, 245, 249);
-	private readonly Color _mutedColor = Color.FromArgb(148, 163, 184);
+	private static Color _bgColor => UiAppearanceManager.Palette.CanvasBg;
+	private static Color _cardBg => UiAppearanceManager.Palette.CardBg;
+	private static Color _borderColor => UiAppearanceManager.Palette.Border;
+	private static Color _textColor => UiAppearanceManager.Palette.TextPrimary;
+	private static Color _mutedColor => UiAppearanceManager.Palette.TextMuted;
 
 	public QcStudioForm(MainForm mainForm, QcInput input, string sourcePath, string whisperLang = "auto")
 	{
@@ -90,6 +90,7 @@ internal sealed class QcStudioForm : Form
 
 		InitializeUi();
 		RunAnalysis();
+		UiAppearanceManager.ApplyToForm(this);
 	}
 
 	private void InitializeUi()
@@ -483,7 +484,7 @@ internal sealed class QcStudioForm : Form
 			if (!string.IsNullOrEmpty(actionTag))
 			{
 				using Font tagFont = new Font("Microsoft YaHei UI", 7.5f, FontStyle.Bold);
-				using SolidBrush tagBrush = new SolidBrush(isHovered ? accentColor : Color.FromArgb(120, 140, 175));
+				using SolidBrush tagBrush = new SolidBrush(isHovered ? accentColor : _mutedColor);
 				SizeF sz = e.Graphics.MeasureString(actionTag, tagFont);
 				e.Graphics.DrawString(actionTag, tagFont, tagBrush, p.Width - sz.Width - 8, 8);
 			}
@@ -493,7 +494,7 @@ internal sealed class QcStudioForm : Form
 		{
 			if (isHovered == h) return;
 			isHovered = h;
-			p.BackColor = h ? Color.FromArgb(32, 38, 56) : _cardBg;
+			p.BackColor = h ? UiAppearanceManager.Palette.CardAltBg : _cardBg;
 			p.Invalidate();
 		}
 

@@ -47,17 +47,17 @@ namespace VideoBatchMerger.SmartCompose
 			}
 		}
 
-		private static readonly Color BgDark = Color.FromArgb(13, 17, 28);
-		private static readonly Color CardBg = Color.FromArgb(20, 27, 44);
-		private static readonly Color CardHeaderBg = Color.FromArgb(26, 36, 58);
-		private static readonly Color CardBorder = Color.FromArgb(38, 52, 80);
-		private static readonly Color InputBg = Color.FromArgb(15, 23, 42);
-		private static readonly Color TextPrimary = Color.FromArgb(241, 245, 249);
-		private static readonly Color TextMuted = Color.FromArgb(148, 163, 184);
-		private static readonly Color AccentBlue = Color.FromArgb(59, 130, 246);
-		private static readonly Color AccentGreen = Color.FromArgb(16, 185, 129);
-		private static readonly Color AccentAmber = Color.FromArgb(245, 158, 11);
-		private static readonly Color AccentRed = Color.FromArgb(239, 68, 68);
+		private static Color BgDark => UiAppearanceManager.Palette.CanvasBg;
+		private static Color CardBg => UiAppearanceManager.Palette.CardBg;
+		private static Color CardHeaderBg => UiAppearanceManager.Palette.CardAltBg;
+		private static Color CardBorder => UiAppearanceManager.Palette.CardAltBg;
+		private static Color InputBg => UiAppearanceManager.Palette.InputBg;
+		private static Color TextPrimary => UiAppearanceManager.Palette.TextPrimary;
+		private static Color TextMuted => UiAppearanceManager.Palette.TextMuted;
+		private static Color AccentBlue => UiAppearanceManager.Palette.AccentPrimary;
+		private static Color AccentGreen => UiAppearanceManager.Palette.SemanticSuccess;
+		private static Color AccentAmber => UiAppearanceManager.Palette.SemanticWarning;
+		private static Color AccentRed => UiAppearanceManager.Palette.SemanticDanger;
 
 		private readonly SmartComposeSettings _settings;
 		private ScriptBatchSettings _subtitleSettings;
@@ -2078,6 +2078,7 @@ namespace VideoBatchMerger.SmartCompose
 			dlg.Controls.AddRange(new Control[] { lbl, tb, btnOk, btnCancel });
 			dlg.AcceptButton = btnOk;
 			dlg.CancelButton = btnCancel;
+			UiAppearanceManager.ApplyToForm(dlg);
 			return dlg.ShowDialog(this) == DialogResult.OK ? tb.Text : null;
 		}
 
@@ -2587,8 +2588,8 @@ namespace VideoBatchMerger.SmartCompose
 			compareTable.RowStyles.Add(new RowStyle(SizeType.Absolute, 24f));
 			compareTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-			compareTable.Controls.Add(new Label { Text = "📄 标准文案 (表格/TXT)", Dock = DockStyle.Fill, ForeColor = Color.FromArgb(147, 197, 253), Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold) }, 0, 0);
-			compareTable.Controls.Add(new Label { Text = "🎙️ AI 实际听写音频文本", Dock = DockStyle.Fill, ForeColor = Color.FromArgb(167, 243, 208), Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold) }, 1, 0);
+			compareTable.Controls.Add(new Label { Text = "📄 标准文案 (表格/TXT)", Dock = DockStyle.Fill, ForeColor = UiAppearanceManager.Palette.SemanticInfo, Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold) }, 0, 0);
+			compareTable.Controls.Add(new Label { Text = "🎙️ AI 实际听写音频文本", Dock = DockStyle.Fill, ForeColor = UiAppearanceManager.Palette.SemanticSuccess, Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold) }, 1, 0);
 
 			var txtStd = new TextBox
 			{
@@ -2686,6 +2687,7 @@ namespace VideoBatchMerger.SmartCompose
 			dlg.Controls.Add(body);
 			dlg.Controls.Add(topBanner);
 			dlg.Controls.Add(footer);
+			UiAppearanceManager.ApplyToForm(dlg);
 			dlg.ShowDialog(this);
 		}
 
@@ -2699,9 +2701,13 @@ namespace VideoBatchMerger.SmartCompose
 		private void SetLogFilter(PlainLogLevel? level)
 		{
 			_logFilter = level;
-			_btnFilterAll.BackColor = level == null ? AccentBlue : CardBorder;
-			_btnFilterOk.BackColor = level == PlainLogLevel.Success ? AccentGreen : CardBorder;
-			_btnFilterErr.BackColor = level == PlainLogLevel.Error ? AccentRed : CardBorder;
+			var pal = UiAppearanceManager.Palette;
+			_btnFilterAll.BackColor = level == null ? pal.AccentPrimary : pal.CardAltBg;
+			_btnFilterAll.ForeColor = level == null ? Color.White : pal.TextPrimary;
+			_btnFilterOk.BackColor = level == PlainLogLevel.Success ? pal.SemanticSuccess : pal.CardAltBg;
+			_btnFilterOk.ForeColor = level == PlainLogLevel.Success ? Color.White : pal.TextPrimary;
+			_btnFilterErr.BackColor = level == PlainLogLevel.Error ? pal.SemanticDanger : pal.CardAltBg;
+			_btnFilterErr.ForeColor = level == PlainLogLevel.Error ? Color.White : pal.TextPrimary;
 			RenderLogs();
 		}
 

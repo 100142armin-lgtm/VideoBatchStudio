@@ -5574,15 +5574,15 @@ internal sealed class MainForm : Form
 			Width = 6,
 			MinSize = 210,
 			MinExtra = 260,
-			BackColor = Color.FromArgb(26, 34, 48),
+			BackColor = SplitterColor,
 			Cursor = Cursors.SizeWE
 		};
-		leftSplitter.MouseEnter += delegate { leftSplitter.BackColor = Color.FromArgb(56, 189, 248); };
-		leftSplitter.MouseLeave += delegate { leftSplitter.BackColor = Color.FromArgb(26, 34, 48); };
+		leftSplitter.MouseEnter += delegate { leftSplitter.BackColor = UiAppearanceManager.Palette.BorderFocus; };
+		leftSplitter.MouseLeave += delegate { leftSplitter.BackColor = SplitterColor; };
 		leftSplitter.Paint += delegate(object s, PaintEventArgs pe)
 		{
 			int cy = leftSplitter.Height / 2;
-			using (Brush b = new SolidBrush(Color.FromArgb(148, 163, 184)))
+			using (Brush b = new SolidBrush(UiAppearanceManager.Palette.TextMuted))
 			{
 				for (int dy = -12; dy <= 12; dy += 6)
 					pe.Graphics.FillRectangle(b, 2, cy + dy, 2, 3);
@@ -5595,15 +5595,15 @@ internal sealed class MainForm : Form
 			Width = 6,
 			MinSize = 330,
 			MinExtra = 260,
-			BackColor = Color.FromArgb(26, 34, 48),
+			BackColor = SplitterColor,
 			Cursor = Cursors.SizeWE
 		};
-		rightSplitter.MouseEnter += delegate { rightSplitter.BackColor = Color.FromArgb(56, 189, 248); };
-		rightSplitter.MouseLeave += delegate { rightSplitter.BackColor = Color.FromArgb(26, 34, 48); };
+		rightSplitter.MouseEnter += delegate { rightSplitter.BackColor = UiAppearanceManager.Palette.BorderFocus; };
+		rightSplitter.MouseLeave += delegate { rightSplitter.BackColor = SplitterColor; };
 		rightSplitter.Paint += delegate(object s, PaintEventArgs pe)
 		{
 			int cy = rightSplitter.Height / 2;
-			using (Brush b = new SolidBrush(Color.FromArgb(148, 163, 184)))
+			using (Brush b = new SolidBrush(UiAppearanceManager.Palette.TextMuted))
 			{
 				for (int dy = -12; dy <= 12; dy += 6)
 					pe.Graphics.FillRectangle(b, 2, cy + dy, 2, 3);
@@ -18110,6 +18110,7 @@ internal sealed class MainForm : Form
 			form.Controls.Add(button4);
 			form.AcceptButton = button2;
 			form.CancelButton = button4;
+			UiAppearanceManager.ApplyToForm(form);
 			if (form.ShowDialog(this) != DialogResult.OK)
 			{
 				return;
@@ -21872,6 +21873,15 @@ internal sealed class MainForm : Form
 			{
 				sc.BackColor = SplitterColor;
 				sc.Invalidate();
+			}
+			else if (control is Splitter sp)
+			{
+				sp.BackColor = SplitterColor;
+				sp.Invalidate();
+			}
+			else if (control is TrackBar trk)
+			{
+				trk.BackColor = SurfaceColor;
 			}
 			else if (control is SplitScreenPreviewBox)
 			{

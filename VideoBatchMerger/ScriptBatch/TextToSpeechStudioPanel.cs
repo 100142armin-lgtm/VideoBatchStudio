@@ -76,17 +76,17 @@ namespace VideoBatchMerger.ScriptBatch
 		private readonly List<Button> _filterButtons = new List<Button>();
 
 		// 配色方案 (Cyber Studio 暗夜流光主题)
-		private static readonly Color BgCanvas = Color.FromArgb(10, 15, 26);
-		private static readonly Color CardBg = Color.FromArgb(17, 24, 39);
-		private static readonly Color CardBorder = Color.FromArgb(31, 41, 55);
-		private static readonly Color InputBg = Color.FromArgb(24, 34, 53);
-		private static readonly Color TextPrimary = Color.FromArgb(243, 244, 246);
-		private static readonly Color TextMuted = Color.FromArgb(156, 163, 175);
-		private static readonly Color AccentBlue = Color.FromArgb(59, 130, 246);
-		private static readonly Color AccentCyan = Color.FromArgb(6, 182, 212);
-		private static readonly Color AccentYellow = Color.FromArgb(245, 158, 11);
-		private static readonly Color AccentGreen = Color.FromArgb(16, 185, 129);
-		private static readonly Color AccentPurple = Color.FromArgb(139, 92, 246);
+		private static Color BgCanvas => UiAppearanceManager.Palette.CanvasBg;
+		private static Color CardBg => UiAppearanceManager.Palette.CardBg;
+		private static Color CardBorder => UiAppearanceManager.Palette.CardAltBg;
+		private static Color InputBg => UiAppearanceManager.Palette.InputBg;
+		private static Color TextPrimary => UiAppearanceManager.Palette.TextPrimary;
+		private static Color TextMuted => UiAppearanceManager.Palette.TextMuted;
+		private static Color AccentBlue => UiAppearanceManager.Palette.AccentPrimary;
+		private static Color AccentCyan => UiAppearanceManager.Palette.SemanticInfo;
+		private static Color AccentYellow => UiAppearanceManager.Palette.SemanticWarning;
+		private static Color AccentGreen => UiAppearanceManager.Palette.SemanticSuccess;
+		private static Color AccentPurple => UiAppearanceManager.Palette.SemanticPurple;
 
 		public TextToSpeechStudioPanel(MainForm mainForm)
 		{
@@ -260,21 +260,21 @@ namespace VideoBatchMerger.ScriptBatch
 			var splitter = new Panel
 			{
 				Cursor = Cursors.VSplit,
-				BackColor = Color.FromArgb(30, 41, 59)
+				BackColor = UiAppearanceManager.Palette.Border
 			};
 			splitter.Paint += (s, e) =>
 			{
 				var p = (Panel)s;
 				int cx = p.Width / 2;
 				int cy = p.Height / 2;
-				using var dotBrush = new SolidBrush(Color.FromArgb(148, 163, 184));
+				using var dotBrush = new SolidBrush(UiAppearanceManager.Palette.TextMuted);
 				for (int i = -1; i <= 1; i++)
 				{
 					e.Graphics.FillEllipse(dotBrush, cx - 1.5f, cy + i * 8 - 1.5f, 3, 3);
 				}
 			};
-			splitter.MouseEnter += (s, _) => { var p = (Panel)s; if (!p.Capture) p.BackColor = Color.FromArgb(51, 65, 85); };
-			splitter.MouseLeave += (s, _) => { var p = (Panel)s; if (!p.Capture) p.BackColor = Color.FromArgb(30, 41, 59); };
+			splitter.MouseEnter += (s, _) => { var p = (Panel)s; if (!p.Capture) p.BackColor = UiAppearanceManager.Palette.BorderStrong; };
+			splitter.MouseLeave += (s, _) => { var p = (Panel)s; if (!p.Capture) p.BackColor = UiAppearanceManager.Palette.Border; };
 			return splitter;
 		}
 		// ========================================================
@@ -2027,7 +2027,7 @@ namespace VideoBatchMerger.ScriptBatch
 			}
 			if (Directory.Exists(dir))
 			{
-				Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+				Process.Start(new ProcessStartInfo("explorer.exe", ScriptBatchComposer.QuoteArg(dir)) { UseShellExecute = true });
 			}
 		}
 
@@ -4098,7 +4098,7 @@ namespace VideoBatchMerger.ScriptBatch
 			};
 			topCard.Paint += (s, e) =>
 			{
-				using var pen = new Pen(Color.FromArgb(51, 65, 85), 1);
+				using var pen = new Pen(UiAppearanceManager.Palette.Border, 1);
 				e.Graphics.DrawLine(pen, 0, topCard.Height - 1, topCard.Width, topCard.Height - 1);
 			};
 
@@ -4163,7 +4163,7 @@ namespace VideoBatchMerger.ScriptBatch
 			};
 			bottomBar.Paint += (s, e) =>
 			{
-				using var pen = new Pen(Color.FromArgb(51, 65, 85), 1);
+				using var pen = new Pen(UiAppearanceManager.Palette.Border, 1);
 				e.Graphics.DrawLine(pen, 0, 0, bottomBar.Width, 0);
 			};
 
@@ -4228,11 +4228,11 @@ namespace VideoBatchMerger.ScriptBatch
 				{
 					if (!string.IsNullOrEmpty(_item.AudioPath) && File.Exists(_item.AudioPath))
 					{
-						Process.Start("explorer.exe", $"/select,\"{_item.AudioPath}\"");
+						Process.Start("explorer.exe", $"/select,{ScriptBatchComposer.QuoteArg(_item.AudioPath)}");
 					}
 					else if (!string.IsNullOrEmpty(_settings.TtsStudioOutputFolderPath) && Directory.Exists(_settings.TtsStudioOutputFolderPath))
 					{
-						Process.Start("explorer.exe", $"\"{_settings.TtsStudioOutputFolderPath}\"");
+						Process.Start("explorer.exe", ScriptBatchComposer.QuoteArg(_settings.TtsStudioOutputFolderPath));
 					}
 				}
 				catch { }
@@ -4260,6 +4260,7 @@ namespace VideoBatchMerger.ScriptBatch
 			Controls.Add(bottomBar);
 
 			RefreshReportContent();
+			UiAppearanceManager.ApplyToForm(this);
 		}
 
 		private async Task ExecuteRetryInDialogAsync(bool switchToEdgeEngine)
@@ -4271,7 +4272,7 @@ namespace VideoBatchMerger.ScriptBatch
 				_btnSwitchEdgeAndRetry.Enabled = false;
 				_btnRetryCurrent.Text = "⏳ 正在重新合成与自检...";
 				_lblBadge.Text = "⏳ 正在重新合成语音并执行 5重深度自检，请稍候...";
-				_lblBadge.ForeColor = Color.FromArgb(56, 189, 248);
+				_lblBadge.ForeColor = UiAppearanceManager.Palette.SemanticInfo;
 
 				await _onRetryAsync(switchToEdgeEngine);
 			}
@@ -4296,13 +4297,13 @@ namespace VideoBatchMerger.ScriptBatch
 			_lblBadge.Text = $"当前自检结论：{badge}   |   任务状态：{_item.Status}";
 
 			if (badge.Contains("🟢"))
-				_lblBadge.ForeColor = Color.FromArgb(52, 211, 153);
+				_lblBadge.ForeColor = UiAppearanceManager.Palette.SemanticSuccess;
 			else if (badge.Contains("🟡"))
-				_lblBadge.ForeColor = Color.FromArgb(250, 204, 21);
+				_lblBadge.ForeColor = UiAppearanceManager.Palette.SemanticWarning;
 			else if (badge.Contains("🔴") || (_item.Status != null && _item.Status.Contains("失败")))
-				_lblBadge.ForeColor = Color.FromArgb(248, 113, 113);
+				_lblBadge.ForeColor = UiAppearanceManager.Palette.SemanticDanger;
 			else
-				_lblBadge.ForeColor = Color.FromArgb(148, 163, 184);
+				_lblBadge.ForeColor = UiAppearanceManager.Palette.TextMuted;
 
 			if (!string.IsNullOrWhiteSpace(_item.QcDetails))
 			{
@@ -4324,7 +4325,8 @@ namespace VideoBatchMerger.ScriptBatch
 
 			bool hasAudio = !string.IsNullOrEmpty(_item.AudioPath) && File.Exists(_item.AudioPath);
 			_btnPlay.Enabled = hasAudio;
-			_btnPlay.BackColor = hasAudio ? Color.FromArgb(14, 116, 144) : Color.FromArgb(51, 65, 85);
+			_btnPlay.BackColor = hasAudio ? UiAppearanceManager.Palette.AccentPrimary : UiAppearanceManager.Palette.CardAltBg;
+			_btnPlay.ForeColor = hasAudio ? Color.White : UiAppearanceManager.Palette.TextMuted;
 		}
 	}
 }

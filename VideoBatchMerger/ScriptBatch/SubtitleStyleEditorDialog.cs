@@ -54,10 +54,11 @@ namespace VideoBatchMerger.ScriptBatch
 
 			public ColorPickerButton()
 			{
+				var pal = UiAppearanceManager.Palette;
 				FlatStyle = FlatStyle.Flat;
-				FlatAppearance.BorderColor = Color.FromArgb(110, 136, 169);
-				BackColor = Color.FromArgb(29, 42, 64);
-				ForeColor = Color.White;
+				FlatAppearance.BorderColor = pal.BorderStrong;
+				BackColor = pal.InputBg;
+				ForeColor = pal.TextPrimary;
 				UseVisualStyleBackColor = false;
 				AccessibleRole = AccessibleRole.PushButton;
 			}
@@ -69,7 +70,7 @@ namespace VideoBatchMerger.ScriptBatch
 				int swatch = Math.Max(16, Height - inset * 2);
 				var box = new Rectangle(inset, inset, swatch, swatch);
 				using (var fill = new SolidBrush(SelectedColor)) e.Graphics.FillRectangle(fill, box);
-				using (var border = new Pen(Color.FromArgb(190, 204, 223))) e.Graphics.DrawRectangle(border, box);
+				using (var border = new Pen(UiAppearanceManager.Palette.BorderStrong)) e.Graphics.DrawRectangle(border, box);
 				var textBounds = new Rectangle(box.Right + inset, 0, Math.Max(0, Width - box.Right - inset * 2), Height);
 				TextRenderer.DrawText(e.Graphics, Hex, Font, textBounds, ForeColor,
 					TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -97,27 +98,28 @@ namespace VideoBatchMerger.ScriptBatch
 			_settings = settings;
 			_onChange = onChange;
 			_persist = persistSettings ?? (() => _settings.Save());
+			var pal = UiAppearanceManager.Palette;
 			Text = "字幕自由调节 · 大字易读";
 			StartPosition = FormStartPosition.CenterParent;
-			BackColor = Color.FromArgb(17, 24, 39);
-			ForeColor = Color.FromArgb(245, 248, 255);
+			BackColor = pal.CanvasBg;
+			ForeColor = pal.TextPrimary;
 			AutoScaleMode = AutoScaleMode.Dpi;
 			Font = new Font("Microsoft YaHei UI", 11f);
 			var work = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 800);
 			Size = new Size(Math.Min(800, work.Width - 32), Math.Min(850, work.Height - 48));
 			MinimumSize = new Size(640, Math.Min(560, work.Height - 48));
 
-			_rows = new LiveScrollPanel { Dock = DockStyle.Fill, AutoScroll = true,
+			_rows = new LiveScrollPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = pal.CanvasBg,
 				FlowDirection = FlowDirection.TopDown, WrapContents = false, TabStop = false };
-			_footer = new Panel { Dock = DockStyle.Bottom, BackColor = Color.FromArgb(23, 35, 56) };
-			_header = new Panel { Dock = DockStyle.Top, BackColor = Color.FromArgb(23, 35, 56) };
+			_footer = new Panel { Dock = DockStyle.Bottom, BackColor = pal.HeaderBg };
+			_header = new Panel { Dock = DockStyle.Top, BackColor = pal.HeaderBg };
 			Controls.Add(_rows); Controls.Add(_footer); Controls.Add(_header);
 			_toolbar = new FlowLayoutPanel { WrapContents = true, FlowDirection = FlowDirection.LeftToRight,
-				AutoSize = false, TabStop = false };
+				AutoSize = false, TabStop = false, BackColor = pal.HeaderBg };
 			_header.Controls.Add(_toolbar);
-			_toolbar.Controls.Add(new Label { Text = "界面字号", AutoSize = true, Margin = new Padding(0, 8, 8, 0) });
-			_uiScale = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(29, 42, 64),
-				ForeColor = Color.White, AccessibleName = "设置窗口显示比例，不影响视频字幕字号", DropDownHeight = 320 };
+			_toolbar.Controls.Add(new Label { Text = "界面字号", AutoSize = true, ForeColor = pal.TextPrimary, Margin = new Padding(0, 8, 8, 0) });
+			_uiScale = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, BackColor = pal.InputBg,
+				ForeColor = pal.TextPrimary, AccessibleName = "设置窗口显示比例，不影响视频字幕字号", DropDownHeight = 320 };
 			_uiScale.Items.AddRange(new object[] { "100% · 标准", "125% · 大字", "150% · 更大", "175% · 特大", "200% · 超大" });
 			int[] scales = { 100, 125, 150, 175, 200 };
 			int restoredScale = Math.Max(100, Math.Min(200, settings.SubtitleEditorUiScalePercent));
@@ -125,12 +127,12 @@ namespace VideoBatchMerger.ScriptBatch
 			if (_uiScale.SelectedIndex < 0) _uiScale.SelectedIndex = 1;
 			_toolbar.Controls.Add(_uiScale);
 			_autoScale = new CheckBox { Text = "随窗口放大", AutoSize = true, Checked = settings.SubtitleEditorAutoScale,
-				AccessibleName = "最大化或放大窗口时，自动增大设置文字" };
+				ForeColor = pal.TextPrimary, AccessibleName = "最大化或放大窗口时，自动增大设置文字" };
 			_toolbar.Controls.Add(_autoScale);
 			_note = new Label { Text = "界面放大不改变成片字幕；下方参数修改会同步预览。",
-				ForeColor = Color.FromArgb(209, 226, 246), AutoSize = false };
+				ForeColor = pal.TextMuted, AutoSize = false };
 			_header.Controls.Add(_note);
-			_done = new Button { Text = "完成并返回", BackColor = Color.FromArgb(37, 99, 235), ForeColor = Color.White,
+			_done = new Button { Text = "完成并返回", BackColor = pal.AccentPrimary, ForeColor = Color.White,
 				FlatStyle = FlatStyle.Flat, DialogResult = DialogResult.OK };
 			_done.Click += (_, _) => Close();
 			_footer.Controls.Add(_done);
@@ -138,7 +140,7 @@ namespace VideoBatchMerger.ScriptBatch
 
 			var text = AddSection("字体与文字");
 			var font = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList,
-				BackColor = Color.FromArgb(29, 42, 64), ForeColor = Color.White, DropDownHeight = 420 };
+				BackColor = pal.InputBg, ForeColor = pal.TextPrimary, DropDownHeight = 420 };
 			foreach (string name in SubtitlePresetCatalog.GetInstalledFontNames().OrderBy(s => s)) font.Items.Add(name);
 			if (!font.Items.Contains(settings.SubtitleFontFamily)) font.Items.Add(settings.SubtitleFontFamily);
 			font.SelectedItem = settings.SubtitleFontFamily;
@@ -153,7 +155,7 @@ namespace VideoBatchMerger.ScriptBatch
 
 			var motion = AddSection("动效、跟读游标与行数");
 			var modeCombo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList,
-				BackColor = Color.FromArgb(29, 42, 64), ForeColor = Color.White, DropDownHeight = 360 };
+				BackColor = pal.InputBg, ForeColor = pal.TextPrimary, DropDownHeight = 360 };
 			modeCombo.Items.AddRange(new object[]
 			{
 				"0. 句级自然居中",
@@ -171,7 +173,7 @@ namespace VideoBatchMerger.ScriptBatch
 			AddRow(motion, "显示模式", modeCombo);
 
 			var cursorCombo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList,
-				BackColor = Color.FromArgb(29, 42, 64), ForeColor = Color.White, DropDownHeight = 240 };
+				BackColor = pal.InputBg, ForeColor = pal.TextPrimary, DropDownHeight = 240 };
 			cursorCombo.Items.AddRange(new object[]
 			{
 				"无游标",
@@ -208,13 +210,15 @@ namespace VideoBatchMerger.ScriptBatch
 			Resize += (_, _) => { if (!_layingOut && _resizeTimer != null) { _resizeTimer.Stop(); _resizeTimer.Start(); } };
 			Shown += (_, _) => ApplyReadableLayout();
 			ApplyReadableLayout();
+			UiAppearanceManager.ApplyToForm(this, applyFontScaling: false);
 		}
 
 		private EditorSection AddSection(string title)
 		{
+			var pal = UiAppearanceManager.Palette;
 			var section = new EditorSection {
-				Panel = new Panel { BackColor = Color.FromArgb(23, 35, 56), Margin = new Padding(0, 0, 0, 14), TabStop = false },
-				Heading = new Label { Text = title, ForeColor = Color.FromArgb(125, 211, 252), AutoSize = false }
+				Panel = new Panel { BackColor = pal.CardBg, Margin = new Padding(0, 0, 0, 14), TabStop = false },
+				Heading = new Label { Text = title, ForeColor = pal.SemanticInfo, AutoSize = false }
 			};
 			section.Panel.Controls.Add(section.Heading); _sections.Add(section); _rows.Controls.Add(section.Panel);
 			return section;
@@ -237,9 +241,10 @@ namespace VideoBatchMerger.ScriptBatch
 
 		private void AddNumber(EditorSection section, string label, decimal min, decimal max, decimal current, int places, Action<decimal> update)
 		{
+			var pal = UiAppearanceManager.Palette;
 			var value = new NumericUpDown { Minimum = min, Maximum = max, DecimalPlaces = places,
 				Increment = places == 0 ? 1 : 0.5m, Value = Math.Max(min, Math.Min(max, current)),
-				BackColor = Color.FromArgb(29, 42, 64), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+				BackColor = pal.InputBg, ForeColor = pal.TextPrimary, BorderStyle = BorderStyle.FixedSingle };
 			value.ValueChanged += (_, _) => { update(value.Value); Changed(); };
 			AddRow(section, label, value);
 		}
